@@ -99,7 +99,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [wishlist, isMounted]);
 
   const addItem = (product: Product, size: string, quantity = 1) => {
-    const sizeOption = product.sizes_prices.find((s) => s.size === size) || product.sizes_prices[0];
+    const sizeOption = (product.sizes_prices || []).find((s) => s.size === size) || product.sizes_prices?.[0];
     const itemId = `${product.id}-${size}`;
 
     setItems((prev) => {
@@ -119,7 +119,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           size: sizeOption.size,
           price: sizeOption.price,
           quantity,
-          image: product.images[0] || '/images/spices/cardamom.jpg',
+          image: product.images?.[0] || (product as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg',
         },
       ];
     });

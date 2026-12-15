@@ -1454,6 +1454,13 @@ export default function AdminPage() {
                       Hero Section Image (Max 2MB, Cloudinary)
                     </label>
                     <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      {siteSettings.hero_image && (
+                        <img
+                          src={siteSettings.hero_image}
+                          alt="Hero preview"
+                          style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '8px', border: '1px solid var(--line)', flexShrink: 0 }}
+                        />
+                      )}
                       <input
                         type="text"
                         value={siteSettings.hero_image || ''}
@@ -1501,6 +1508,13 @@ export default function AdminPage() {
                         Sensory Dimension Image {idx + 1} (Max 2MB)
                       </label>
                       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        {siteSettings[field] && (
+                          <img
+                            src={siteSettings[field]}
+                            alt={`Sensory ${idx + 1} preview`}
+                            style={{ width: '44px', height: '44px', objectFit: 'cover', borderRadius: '8px', border: '1px solid var(--line)', flexShrink: 0 }}
+                          />
+                        )}
                         <input
                           type="text"
                           value={siteSettings[field] || ''}
