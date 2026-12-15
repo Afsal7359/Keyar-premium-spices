@@ -269,37 +269,41 @@ export default function AdminPage() {
     };
   }, [isAuthenticated]);
 
-  // ---------------- CLOUDINARY UPLOAD ----------------
+  // ---------------- CLOUDINARY UPLOAD (SIGNED VIA BACKEND) ----------------
   const handleCloudinaryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || 'demo';
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'keyaar_spices_preset';
-
     setCloudinaryStatus('Uploading to Cloudinary...');
-
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      formData.append('upload_preset', uploadPreset);
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
 
-      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+      const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+      const res = await fetch(`${API_BASE}/upload`, {
         method: 'POST',
-        body: formData,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ image: base64, folder: 'aurum-spices' }),
       });
 
       const data = await res.json();
-      if (data.secure_url) {
-        setProductForm((prev) => ({ ...prev, imageUrl: data.secure_url }));
+      if (res.ok && data.url) {
+        setProductForm((prev) => ({ ...prev, imageUrl: data.url }));
         setCloudinaryStatus('Upload Successful!');
-        showToast('Image uploaded and linked');
+        showToast('Image uploaded to Cloudinary and linked');
       } else {
-        setCloudinaryStatus('Upload failed: fallback to preset sample');
+        setCloudinaryStatus(data?.error || 'Upload failed');
       }
     } catch (err) {
       console.warn('Cloudinary upload error:', err);
-      setCloudinaryStatus('Cloudinary demo mode: image preset maintained');
+      setCloudinaryStatus('Upload failed');
     }
   };
 

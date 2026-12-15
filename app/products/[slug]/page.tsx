@@ -190,7 +190,7 @@ export default function ProductDetailPage() {
 
             {/* Thumbnail switcher (supports multiple images or variants) */}
             <div style={{ display: 'flex', gap: '12px' }}>
-              {product.images.map((img, i) => (
+              {(product.images || ((product as unknown as { imageUrl?: string }).imageUrl ? [(product as unknown as { imageUrl?: string }).imageUrl as string] : [])).map((img, i) => (
                 <button
                   key={i}
                   type="button"
@@ -308,7 +308,7 @@ export default function ProductDetailPage() {
                 Botanical Flavor Notes:
               </span>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {product.aroma_notes.map((note) => (
+                {(product.aroma_notes || []).map((note) => (
                   <span
                     key={note}
                     style={{
@@ -338,7 +338,7 @@ export default function ProductDetailPage() {
                 </span>
               </div>
               <div className="size-chips">
-                {product.sizes_prices.map((option) => (
+                {(product.sizes_prices || []).map((option) => (
                   <button
                     key={option.size}
                     type="button"
