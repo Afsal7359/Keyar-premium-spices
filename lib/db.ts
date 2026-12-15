@@ -241,6 +241,12 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   hero_title: 'Single-Origin Whole Spices, Graded by Hand & Sealed Fresh',
   hero_subtitle:
     'We source exclusively from micro-plantations in the High Ranges of Kerala. Each spice is harvested mature, cold-graded, and hermetically sealed to preserve volatile essential oils.',
+  hero_image: '/images/spices/cardamom.jpg',
+  sensory_title: 'The Sensory Dimension',
+  sensory_subtitle: 'Aromatic purity, cold-graded texture, and vibrant essential oils.',
+  sensory_image_1: '/images/spices/cardamom.jpg',
+  sensory_image_2: '/images/spices/pepper.jpg',
+  sensory_image_3: '/images/spices/clove.jpg',
   contact_email: 'concierge@keyaarspices.com',
   contact_phone: '+91 98470 12345',
   contact_address: 'Keyaar Plantations, Vandanmedu, Idukki District, Kerala 685551',

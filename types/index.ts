@@ -109,6 +109,12 @@ export interface SiteSettings {
   hero_badge: string;
   hero_title: string;
   hero_subtitle: string;
+  hero_image?: string;
+  sensory_title?: string;
+  sensory_subtitle?: string;
+  sensory_image_1?: string;
+  sensory_image_2?: string;
+  sensory_image_3?: string;
   contact_email: string;
   contact_phone: string;
   contact_address: string;

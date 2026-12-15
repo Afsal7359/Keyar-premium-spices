@@ -13,6 +13,7 @@ import {
   Check,
   ExternalLink,
   Shield,
+  Upload,
   ShieldAlert,
   TrendingUp,
   LogOut,
@@ -269,41 +270,68 @@ export default function AdminPage() {
     };
   }, [isAuthenticated]);
 
-  // ---------------- CLOUDINARY UPLOAD (SIGNED VIA BACKEND) ----------------
+  // ---------------- CLOUDINARY UPLOAD (SIGNED VIA BACKEND, < 2MB LIMIT) ----------------
+  const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
+
+  const uploadImageToCloudinary = async (file: File): Promise<string | null> => {
+    if (file.size > MAX_IMAGE_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      showToast(`Image too large (${sizeMb}MB). Max allowed size is 2MB.`);
+      setCloudinaryStatus(`Rejected: ${sizeMb}MB exceeds 2MB limit.`);
+      return null;
+    }
+
+    setCloudinaryStatus('Uploading to Cloudinary...');
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+    const token = localStorage.getItem(ADMIN_TOKEN_KEY);
+    const res = await fetch(`${API_BASE}/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ image: base64, folder: 'aurum-spices' }),
+    });
+
+    const data = await res.json();
+    if (res.ok && data.url) {
+      setCloudinaryStatus('Upload Successful!');
+      showToast('Image uploaded to Cloudinary and linked');
+      return data.url as string;
+    }
+    setCloudinaryStatus(data?.error || 'Upload failed');
+    return null;
+  };
+
   const handleCloudinaryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    setCloudinaryStatus('Uploading to Cloudinary...');
     try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-
-      const token = localStorage.getItem(ADMIN_TOKEN_KEY);
-      const res = await fetch(`${API_BASE}/upload`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ image: base64, folder: 'aurum-spices' }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.url) {
-        setProductForm((prev) => ({ ...prev, imageUrl: data.url }));
-        setCloudinaryStatus('Upload Successful!');
-        showToast('Image uploaded to Cloudinary and linked');
-      } else {
-        setCloudinaryStatus(data?.error || 'Upload failed');
-      }
+      const url = await uploadImageToCloudinary(file);
+      if (url) setProductForm((prev) => ({ ...prev, imageUrl: url }));
     } catch (err) {
       console.warn('Cloudinary upload error:', err);
       setCloudinaryStatus('Upload failed');
+    }
+  };
+
+  const handleSiteImageUpload = async (
+    field: 'hero_image' | 'sensory_image_1' | 'sensory_image_2' | 'sensory_image_3',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadImageToCloudinary(file);
+      if (url) setSiteSettings((prev) => ({ ...prev, [field]: url }));
+    } catch (err) {
+      console.warn('Site image upload error:', err);
     }
   };
 
@@ -1421,6 +1449,78 @@ export default function AdminPage() {
                       className="input-field"
                     />
                   </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      Hero Section Image (Max 2MB, Cloudinary)
+                    </label>
+                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        value={siteSettings.hero_image || ''}
+                        onChange={(e) => setSiteSettings({ ...siteSettings, hero_image: e.target.value })}
+                        placeholder="https://res.cloudinary.com/..."
+                        className="input-field"
+                        style={{ flex: 1, minWidth: '220px' }}
+                      />
+                      <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Upload size={14} /> Choose Image (&lt;2MB)
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => handleSiteImageUpload('hero_image', e)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      Sensory Dimension Title
+                    </label>
+                    <input
+                      type="text"
+                      value={siteSettings.sensory_title || ''}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, sensory_title: e.target.value })}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      Sensory Dimension Subtitle
+                    </label>
+                    <input
+                      type="text"
+                      value={siteSettings.sensory_subtitle || ''}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, sensory_subtitle: e.target.value })}
+                      className="input-field"
+                    />
+                  </div>
+                  {(['sensory_image_1', 'sensory_image_2', 'sensory_image_3'] as const).map((field, idx) => (
+                    <div key={field}>
+                      <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                        Sensory Dimension Image {idx + 1} (Max 2MB)
+                      </label>
+                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          type="text"
+                          value={siteSettings[field] || ''}
+                          onChange={(e) => setSiteSettings({ ...siteSettings, [field]: e.target.value })}
+                          placeholder="https://res.cloudinary.com/..."
+                          className="input-field"
+                          style={{ flex: 1, minWidth: '220px' }}
+                        />
+                        <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <Upload size={14} /> Choose Image (&lt;2MB)
+                          <input
+                            type="file"
+                            accept="image/*"
+                            style={{ display: 'none' }}
+                            onChange={(e) => handleSiteImageUpload(field, e)}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 

@@ -295,7 +295,7 @@ export default async function HomePage() {
                     position: 'relative',
                   }}
                 >
-                  <Image src="/images/spices/cardamom.jpg" alt="Cardamom" fill sizes="100px" style={{ objectFit: 'cover' }} />
+                  <Image src={siteSettings.hero_image || '/images/spices/cardamom.jpg'} alt="Cardamom" fill sizes="100px" style={{ objectFit: 'cover' }} />
                 </div>
                 <div
                   style={{
