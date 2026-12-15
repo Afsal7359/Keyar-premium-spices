@@ -124,7 +124,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       ];
     });
 
-    setIsCartOpen(true);
+    // Cart drawer only opens when the user clicks the cart icon
   };
 
   const removeItem = (id: string) => {

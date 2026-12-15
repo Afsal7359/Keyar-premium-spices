@@ -214,7 +214,8 @@ export default function CheckoutPage() {
         if (
           rzpOrder.orderId &&
           !rzpOrder.orderId.includes('mock') &&
-          !rzpOrder.orderId.includes('sandbox')
+          !rzpOrder.orderId.includes('sandbox') &&
+          !rzpOrder.orderId.startsWith('order_rzp_')
         ) {
           options.order_id = rzpOrder.orderId;
         }
@@ -407,7 +408,7 @@ export default function CheckoutPage() {
                 <h3 style={{ fontSize: '1.3rem', marginBottom: '20px', color: 'var(--ivory)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ color: 'var(--gold)' }}>1.</span> Contact Information
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
                   <div style={{ gridColumn: '1 / -1' }}>
                     <label style={{ fontSize: '0.82rem', color: 'var(--mute)', display: 'block', marginBottom: '6px' }}>
                       Full Name *
@@ -458,7 +459,7 @@ export default function CheckoutPage() {
                 <h3 style={{ fontSize: '1.3rem', marginBottom: '20px', color: 'var(--ivory)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <span style={{ color: 'var(--gold)' }}>2.</span> Delivery Address
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
                   <div style={{ gridColumn: '1 / -1' }}>
                     <label style={{ fontSize: '0.82rem', color: 'var(--mute)', display: 'block', marginBottom: '6px' }}>
                       Street Address & Building *

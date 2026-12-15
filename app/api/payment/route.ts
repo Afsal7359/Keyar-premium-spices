@@ -26,30 +26,15 @@ export async function POST(request: Request) {
           }),
         });
 
-        if (backendRes.ok) {
-          const data = await backendRes.json();
-          return NextResponse.json(data);
-        }
+        const data = await backendRes.json();
+        return NextResponse.json(data, { status: backendRes.status });
       } catch (backendError) {
-        console.warn('Dedicated backend unreachable, using Next.js local fallback:', backendError);
+        console.warn('Dedicated backend unreachable during create_order:', backendError);
+        return NextResponse.json(
+          { success: false, error: 'Payment gateway service unavailable.' },
+          { status: 503 }
+        );
       }
-
-      // Local fallback if backend server is not running
-      const amountInPaise = Math.round(Number(amount) * 100);
-      const testOrderId = `order_rzp_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-      const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_KeyaarSpices2026';
-
-      return NextResponse.json({
-        success: true,
-        orderId: testOrderId,
-        amount: amountInPaise,
-        currency: 'INR',
-        receipt: receipt || `rcpt_${Date.now()}`,
-        key: keyId,
-        customer,
-        mode: 'test_sandbox',
-        message: 'Order generated via Keyaar Premium Spices Payment Gateway Engine',
-      });
     }
 
     // 2. VERIFY RAZORPAY PAYMENT
