@@ -168,7 +168,7 @@ export default function OrderSuccessPage() {
           </span>
 
           <h1 style={{ fontSize: 'clamp(2rem, 4vw, 2.8rem)', marginBottom: '12px', color: 'var(--ivory)' }}>
-            Thank you, {order.customer_name.split(' ')[0]}!
+            Thank you, {(order.customer_name || 'Valued Guest').split(' ')[0]}!
           </h1>
           <p style={{ color: 'var(--mute)', fontSize: '1.05rem', lineHeight: 1.6, maxWidth: '52ch', margin: '0 auto 24px' }}>
             Your reserve order has been confirmed. Our plantation masters are hand-grading and sealing your fresh spices in our nitrogen-purged facility.

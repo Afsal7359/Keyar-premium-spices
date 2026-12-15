@@ -249,7 +249,10 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   sensory_image_3: '/images/spices/clove.jpg',
   contact_email: 'concierge@keyaarspices.com',
   contact_phone: '+91 98470 12345',
-  contact_address: 'Keyaar Plantations, Vandanmedu, Idukki District, Kerala 685551',
+  contact_address: 'Estate Office, Vandanmedu, Idukki District, Kerala — 685551, India',
+  company_name: 'Keyaar Plantations & Spices LLP',
+  fssai_license: '11323999000124',
+  spices_board_reg: 'CS/K1290/2024',
   craft_step_1_title: 'Picked Ripe',
   craft_step_1_desc:
     'Pods, berries and buds are harvested exclusively when their essential oils and terpenes are at absolute seasonal saturation.',

@@ -281,12 +281,27 @@ export default function AdminPage() {
       return null;
     }
 
-    setCloudinaryStatus('Uploading to Cloudinary...');
+    setCloudinaryStatus('Compressing & uploading to Cloudinary...');
     const base64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
+      const img = new window.Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        const maxW = 1200;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return reject(new Error('Canvas unavailable'));
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = (err) => {
+        URL.revokeObjectURL(objectUrl);
+        reject(err);
+      };
+      img.src = objectUrl;
     });
 
     const token = localStorage.getItem(ADMIN_TOKEN_KEY);
@@ -1541,9 +1556,42 @@ export default function AdminPage() {
               {/* Concierge & Contact */}
               <div style={{ borderTop: '1px solid var(--line)', paddingTop: '20px' }}>
                 <h3 style={{ fontSize: '1.1rem', color: 'var(--gold-light)', marginBottom: '12px' }}>
-                  3. Concierge & Estate Details
+                  3. Concierge, Address & License Details
                 </h3>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      Company / Estate Name
+                    </label>
+                    <input
+                      type="text"
+                      value={siteSettings.company_name || ''}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, company_name: e.target.value })}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      FSSAI License No.
+                    </label>
+                    <input
+                      type="text"
+                      value={siteSettings.fssai_license || ''}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, fssai_license: e.target.value })}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      Spices Board Reg No.
+                    </label>
+                    <input
+                      type="text"
+                      value={siteSettings.spices_board_reg || ''}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, spices_board_reg: e.target.value })}
+                      className="input-field"
+                    />
+                  </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
                       Customer Concierge Email

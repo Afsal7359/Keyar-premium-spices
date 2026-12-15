@@ -118,6 +118,9 @@ export interface SiteSettings {
   contact_email: string;
   contact_phone: string;
   contact_address: string;
+  company_name?: string;
+  fssai_license?: string;
+  spices_board_reg?: string;
   craft_step_1_title: string;
   craft_step_1_desc: string;
   craft_step_2_title: string;

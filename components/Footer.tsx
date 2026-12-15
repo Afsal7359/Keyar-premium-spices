@@ -1,11 +1,18 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ShieldCheck, Truck, Award, Sparkles, Lock, MapPin, Mail, Phone, RotateCcw } from 'lucide-react';
+import { getSiteSettings, DEFAULT_SITE_SETTINGS } from '@/lib/db';
+import { SiteSettings } from '@/types';
 
 export default function Footer() {
+  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+
+  useEffect(() => {
+    getSiteSettings().then((s) => setSettings(s)).catch(() => {});
+  }, []);
   return (
     <footer
       style={{
@@ -62,13 +69,15 @@ export default function Footer() {
               lineHeight: 1.6,
             }}
           >
-            <strong style={{ color: 'var(--gold)', display: 'block' }}>Keyaar Plantations & Spices LLP</strong>
+            <strong style={{ color: 'var(--gold)', display: 'block' }}>
+              {settings.company_name || 'Keyaar Plantations & Spices LLP'}
+            </strong>
             <span style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', marginTop: '4px' }}>
               <MapPin size={13} style={{ flexShrink: 0, marginTop: '3px', color: 'var(--gold)' }} />
-              <span>Estate Office, Vandanmedu, Idukki District, Kerala — 685551, India</span>
+              <span>{settings.contact_address}</span>
             </span>
             <span style={{ display: 'block', marginTop: '4px', fontSize: '0.78rem', opacity: 0.85 }}>
-              FSSAI Lic: 11323999000124 | Spices Board Reg: CS/K1290/2024
+              FSSAI Lic: {settings.fssai_license || '11323999000124'} | Spices Board Reg: {settings.spices_board_reg || 'CS/K1290/2024'}
             </span>
           </div>
 
