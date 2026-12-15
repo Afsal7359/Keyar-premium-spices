@@ -14,13 +14,13 @@ interface ProductCardProps {
 export default function ProductCard({ product }: ProductCardProps) {
   const { addItem, wishlist, toggleWishlist } = useCart();
   const [selectedSize, setSelectedSize] = useState<string>(
-    product.sizes_prices[1]?.size || product.sizes_prices[0]?.size || '100g'
+    product.sizes_prices?.[1]?.size || product.sizes_prices?.[0]?.size || '100g'
   );
   const [isAdded, setIsAdded] = useState(false);
 
   const isFavorite = wishlist.includes(product.id);
   const currentOption =
-    product.sizes_prices.find((s) => s.size === selectedSize) || product.sizes_prices[0];
+    (product.sizes_prices || []).find((s) => s.size === selectedSize) || product.sizes_prices?.[0];
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();

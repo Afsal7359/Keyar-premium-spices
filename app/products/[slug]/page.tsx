@@ -52,7 +52,7 @@ export default function ProductDetailPage() {
       if (data) {
         setProduct(data);
         setSelectedImage(data.images?.[0] || (data as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg');
-        setSelectedSize(data.sizes_prices[1]?.size || data.sizes_prices[0]?.size || '100g');
+        setSelectedSize(data.sizes_prices?.[1]?.size || data.sizes_prices?.[0]?.size || '100g');
 
         // Fetch related products
         const allProducts = await getProducts();
@@ -90,7 +90,7 @@ export default function ProductDetailPage() {
   }
 
   const currentOption =
-    product.sizes_prices.find((s) => s.size === selectedSize) || product.sizes_prices[0];
+    (product.sizes_prices || []).find((s) => s.size === selectedSize) || product.sizes_prices?.[0];
   const isFavorite = wishlist.includes(product.id);
 
   const handleAddToCart = () => {

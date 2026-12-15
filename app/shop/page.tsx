@@ -57,8 +57,8 @@ function ShopContent() {
   // Sort
   const sortedProducts = [...filteredProducts].sort((a, b) => {
     if (sortBy === 'price-low') {
-      const priceA = a.sizes_prices[0]?.price || 0;
-      const priceB = b.sizes_prices[0]?.price || 0;
+      const priceA = a.sizes_prices?.[0]?.price || 0;
+      const priceB = b.sizes_prices?.[0]?.price || 0;
       return priceA - priceB;
     }
     if (sortBy === 'price-high') {
