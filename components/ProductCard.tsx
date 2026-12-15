@@ -55,7 +55,7 @@ export default function ProductCard({ product }: ProductCardProps) {
       >
         <Link href={`/products/${product.slug}`} style={{ display: 'block', width: '100%', height: '100%' }}>
           <Image
-            src={product.images[0] || '/images/spices/cardamom.jpg'}
+            src={product.images?.[0] || (product as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg'}
             alt={product.name}
             fill
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
