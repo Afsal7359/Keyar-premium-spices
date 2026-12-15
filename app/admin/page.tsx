@@ -344,7 +344,7 @@ export default function AdminPage() {
       grade: product.grade,
       harvest_year: product.harvest_year,
       aroma_notes_str: product.aroma_notes.join(', '),
-      imageUrl: product.images[0] || '/images/spices/cardamom.jpg',
+      imageUrl: product.images?.[0] || (product as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg',
       is_featured: product.is_featured,
       stock_status: product.stock_status || 'In Stock',
       sizes_prices:
@@ -1155,7 +1155,7 @@ export default function AdminPage() {
                             }}
                           >
                             <Image
-                              src={p.images[0] || '/images/spices/cardamom.jpg'}
+                              src={p.images?.[0] || (p as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg'}
                               alt={p.name}
                               fill
                               sizes="48px"

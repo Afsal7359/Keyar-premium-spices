@@ -51,7 +51,7 @@ export default function ProductDetailPage() {
       const data = await getProductBySlug(slug);
       if (data) {
         setProduct(data);
-        setSelectedImage(data.images[0] || '/images/spices/cardamom.jpg');
+        setSelectedImage(data.images?.[0] || (data as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg');
         setSelectedSize(data.sizes_prices[1]?.size || data.sizes_prices[0]?.size || '100g');
 
         // Fetch related products
