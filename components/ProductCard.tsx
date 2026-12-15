@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Heart, Star, ShoppingBag, Check } from 'lucide-react';
+import { Heart, Star, ShoppingBag, Check, Award } from 'lucide-react';
 import { Product } from '@/types';
 import { useCart } from '@/context/CartContext';
 
@@ -67,12 +67,32 @@ export default function ProductCard({ product }: ProductCardProps) {
           />
         </Link>
 
-        {/* Grade Badge */}
-        <div style={{ position: 'absolute', top: '12px', left: '12px' }}>
-          <span className="badge badge-gold" style={{ backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }}>
-            {product.grade.split('(')[0].trim()}
-          </span>
-        </div>
+        {/* Floating Grade Badge on Image */}
+        {product.grade && (
+          <div style={{ position: 'absolute', top: '12px', left: '12px', maxWidth: 'calc(100% - 64px)', zIndex: 2 }}>
+            <span
+              className="badge badge-gold"
+              style={{
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: '100%',
+                padding: '4px 10px',
+              }}
+              title={product.grade}
+            >
+              <Award size={12} style={{ flexShrink: 0, color: 'var(--gold)' }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {product.grade}
+              </span>
+            </span>
+          </div>
+        )}
 
         {/* Wishlist Button */}
         <button
@@ -116,13 +136,53 @@ export default function ProductCard({ product }: ProductCardProps) {
               fontFamily: 'var(--font-serif)',
               color: 'var(--ivory)',
               lineHeight: 1.25,
-              marginBottom: '4px',
+              marginBottom: '8px',
               transition: 'color 0.2s',
             }}
           >
             {product.name}
           </h3>
         </Link>
+
+        {/* Product Grade Specification Badge */}
+        {product.grade && (
+          <div style={{ marginBottom: '12px' }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '4px 10px',
+                borderRadius: '8px',
+                background: 'rgba(212, 175, 55, 0.08)',
+                border: '1px solid rgba(212, 175, 55, 0.25)',
+                fontSize: '0.78rem',
+                lineHeight: 1.4,
+              }}
+            >
+              <Award size={13} style={{ color: 'var(--gold)', flexShrink: 0 }} />
+              <span
+                style={{
+                  color: 'var(--mute)',
+                  fontSize: '0.7rem',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  fontWeight: 600,
+                }}
+              >
+                Grade:
+              </span>
+              <span
+                style={{
+                  color: 'var(--gold-light)',
+                  fontWeight: 600,
+                }}
+              >
+                {product.grade}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Short description / Aroma note */}
         <p

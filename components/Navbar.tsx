@@ -4,13 +4,15 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { ShoppingBag, Heart, Menu, X, Sparkles, ArrowRight } from 'lucide-react';
+import { ShoppingBag, Heart, Menu, X, Sparkles, ArrowRight, User } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
+import { useAuth } from '@/context/AuthContext';
 
 export default function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { totalItems, openCart, wishlist } = useCart();
+  const { user, isAuthenticated } = useAuth();
   const pathname = usePathname();
 
   useEffect(() => {
@@ -61,10 +63,7 @@ export default function Navbar() {
             width: '100%',
           }}
         >
-          {/* Mobile Spacer to balance layout so logo stays centered */}
-          <div className="mobile-only" style={{ width: '42px', flexShrink: 0 }} />
-
-          {/* Brand Logo - Centered on mobile via CSS, Left-aligned on desktop */}
+          {/* Brand Logo - Left-aligned on both mobile and desktop with comfortable spacing */}
           <Link
             href="/"
             className="navbar-brand-logo"
@@ -73,6 +72,7 @@ export default function Navbar() {
               alignItems: 'center',
               textDecoration: 'none',
               transition: 'transform 0.2s ease',
+              flexShrink: 0,
             }}
           >
             <Image
@@ -121,14 +121,47 @@ export default function Navbar() {
             </Link>
           </div>
 
-          {/* Action Icons: Wishlist & Cart & Toggle Menu Aligned Nearest */}
+          {/* Action Icons: Account, Wishlist, Cart, Menu Toggle */}
           <div
+            className="navbar-actions"
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '10px',
+              flexShrink: 0,
             }}
           >
+            {/* Patron Account & Orders Link */}
+            <Link
+              href="/account"
+              className="btn-icon"
+              title={isAuthenticated && user ? ` Account: ${user.name}` : ' Account & Orders'}
+              style={{
+                position: 'relative',
+                width: '38px',
+                height: '38px',
+                color: isAuthenticated ? 'var(--gold-light)' : 'var(--ivory)',
+                border: isAuthenticated ? '1px solid rgba(212, 175, 55, 0.4)' : undefined,
+                backgroundColor: isAuthenticated ? 'rgba(212, 175, 55, 0.12)' : undefined,
+              }}
+            >
+              <User size={17} />
+              {isAuthenticated && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '2px',
+                    right: '2px',
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '50%',
+                    backgroundColor: '#66bb6a',
+                    boxShadow: '0 0 6px #66bb6a',
+                  }}
+                />
+              )}
+            </Link>
+
             {/* Wishlist Link */}
             <Link
               href="/shop?filter=wishlist"
@@ -341,6 +374,19 @@ export default function Navbar() {
               }}
             >
               <span>Track Order</span>
+              <ArrowRight size={18} color="var(--gold)" />
+            </Link>
+            <Link
+              href="/account"
+              onClick={() => setIsMobileMenuOpen(false)}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                color: 'var(--gold-light)',
+              }}
+            >
+              <span>{isAuthenticated && user ? `Account (${user.name.split(' ')[0]})` : 'My Account & Orders'}</span>
               <ArrowRight size={18} color="var(--gold)" />
             </Link>
           </div>

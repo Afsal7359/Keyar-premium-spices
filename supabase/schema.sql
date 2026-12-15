@@ -31,6 +31,7 @@ create table if not exists public.products (
 -- 2. ORDERS TABLE
 create table if not exists public.orders (
   id text primary key,
+  user_id text,
   customer_name text not null,
   customer_email text not null,
   customer_phone text not null,
@@ -46,6 +47,7 @@ create table if not exists public.orders (
   payment_status text not null default 'pending',
   razorpay_order_id text,
   razorpay_payment_id text,
+  razorpay_signature text,
   order_status text not null default 'Processing',
   tracking_number text,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
@@ -76,14 +78,25 @@ create table if not exists public.reviews (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+-- 5. CUSTOMERS / PATRON ACCOUNTS TABLE
+create table if not exists public.customers (
+  id text primary key,
+  name text not null,
+  email text unique not null,
+  phone text,
+  shipping_address jsonb,
+  role text default 'customer',
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
 -- Enable Row Level Security (RLS)
 alter table public.products enable row level security;
 alter table public.orders enable row level security;
 alter table public.coupons enable row level security;
 alter table public.reviews enable row level security;
+alter table public.customers enable row level security;
 
 -- Policies:
--- Allow anyone to read products, coupons, and reviews
 create policy "Allow public read on products" on public.products for select using (true);
 create policy "Allow public insert/update on products" on public.products for all using (true);
 
@@ -91,10 +104,13 @@ create policy "Allow public read on coupons" on public.coupons for select using 
 create policy "Allow public read on reviews" on public.reviews for select using (true);
 create policy "Allow public insert on reviews" on public.reviews for insert with check (true);
 
--- Allow public insert orders and read orders with order ID
 create policy "Allow public insert on orders" on public.orders for insert with check (true);
 create policy "Allow public read on orders" on public.orders for select using (true);
 create policy "Allow public update on orders" on public.orders for update using (true);
+
+create policy "Allow public read on customers" on public.customers for select using (true);
+create policy "Allow public insert on customers" on public.customers for insert with check (true);
+create policy "Allow public update on customers" on public.customers for update using (true);
 
 -- ========================================================
 -- SEED INITIAL DATA

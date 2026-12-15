@@ -1,11 +1,13 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { INITIAL_PRODUCTS, INITIAL_COUPONS, INITIAL_ORDERS, INITIAL_REVIEWS } from './mock-data';
-import { Product, Coupon, Order, Review, SiteSettings } from '@/types';
+import { Product, Coupon, Order, Review, SiteSettings, CustomerUser } from '@/types';
 
 const STORAGE_KEYS = {
   PRODUCTS: 'keyaar_products_v1',
   COUPONS: 'keyaar_coupons_v1',
   ORDERS: 'keyaar_orders_v1',
+  CUSTOMERS: 'keyaar_customers_v1',
+  CURRENT_USER: 'keyaar_current_user',
   REVIEWS: 'keyaar_reviews_v1',
   SITE_SETTINGS: 'keyaar_site_settings_v1',
 };
@@ -247,6 +249,7 @@ export async function getOrderById(id: string): Promise<Order | null> {
 export async function createOrder(orderData: Partial<Order>): Promise<Order> {
   const newOrder: Order = {
     id: orderData.id || `KYR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+    user_id: orderData.user_id || undefined,
     customer_name: orderData.customer_name || 'Valued Customer',
     customer_email: orderData.customer_email || '',
     customer_phone: orderData.customer_phone || '',
@@ -268,25 +271,192 @@ export async function createOrder(orderData: Partial<Order>): Promise<Order> {
     payment_status: orderData.payment_status || 'paid',
     razorpay_order_id: orderData.razorpay_order_id,
     razorpay_payment_id: orderData.razorpay_payment_id,
-    order_status: 'Processing',
-    tracking_number: `KEYAAR-${Math.floor(10000000 + Math.random() * 90000000)}`,
-    created_at: new Date().toISOString(),
+    razorpay_signature: orderData.razorpay_signature,
+    order_status: orderData.order_status || 'Processing',
+    tracking_number: orderData.tracking_number || `KEYAAR-${Math.floor(10000000 + Math.random() * 90000000)}`,
+    created_at: orderData.created_at || new Date().toISOString(),
   };
 
+  // 1. Persist to Supabase if configured
   if (isSupabaseConfigured && supabase) {
     try {
       const { data, error } = await supabase.from('orders').insert([newOrder]).select().single();
-      if (!error && data) return data as Order;
+      if (!error && data) {
+        // Also sync locally for offline resilience
+        syncOrderLocally(data as Order);
+        return data as Order;
+      }
     } catch (err) {
       console.warn('Supabase createOrder error, falling back to local storage:', err);
     }
   }
 
-  const current = getLocalItem<Order[]>(STORAGE_KEYS.ORDERS, INITIAL_ORDERS);
-  current.unshift(newOrder);
-  setLocalItem(STORAGE_KEYS.ORDERS, current);
+  // 2. Persist locally
+  syncOrderLocally(newOrder);
 
   return newOrder;
+}
+
+function syncOrderLocally(order: Order): void {
+  // Global order pool
+  const current = getLocalItem<Order[]>(STORAGE_KEYS.ORDERS, INITIAL_ORDERS);
+  const exists = current.findIndex((o) => o.id === order.id);
+  if (exists >= 0) {
+    current[exists] = order;
+  } else {
+    current.unshift(order);
+  }
+  setLocalItem(STORAGE_KEYS.ORDERS, current);
+
+  // User-specific order key for instant lookups
+  if (order.customer_email) {
+    const userKey = `keyaar_user_orders_${order.customer_email.toLowerCase().trim()}`;
+    const userOrders = getLocalItem<Order[]>(userKey, []);
+    const userIdx = userOrders.findIndex((o) => o.id === order.id);
+    if (userIdx >= 0) {
+      userOrders[userIdx] = order;
+    } else {
+      userOrders.unshift(order);
+    }
+    setLocalItem(userKey, userOrders);
+  }
+
+  // Cache latest placed order
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('keyaar_latest_order', JSON.stringify(order));
+    } catch (e) {
+      console.warn('Failed to cache latest order:', e);
+    }
+  }
+}
+
+export async function getOrdersByCustomerEmail(email: string): Promise<Order[]> {
+  const cleanEmail = email.toLowerCase().trim();
+  if (!cleanEmail) return [];
+
+  // Try Supabase first
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .ilike('customer_email', cleanEmail)
+        .order('created_at', { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        return data as Order[];
+      }
+    } catch (err) {
+      console.warn('Supabase getOrdersByCustomerEmail error:', err);
+    }
+  }
+
+  // Fallback to localStorage user orders + global orders
+  const userKey = `keyaar_user_orders_${cleanEmail}`;
+  const userOrders = getLocalItem<Order[]>(userKey, []);
+  if (userOrders.length > 0) return userOrders;
+
+  const allOrders = getLocalItem<Order[]>(STORAGE_KEYS.ORDERS, INITIAL_ORDERS);
+  return allOrders.filter((o) => o.customer_email?.toLowerCase().trim() === cleanEmail);
+}
+
+// ---------------- CUSTOMERS / USER ACCOUNTS ----------------
+export async function getCustomers(): Promise<CustomerUser[]> {
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('customers')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        return data as CustomerUser[];
+      }
+    } catch (err) {
+      console.warn('Supabase getCustomers error:', err);
+    }
+  }
+  return getLocalItem<CustomerUser[]>(STORAGE_KEYS.CUSTOMERS, []);
+}
+
+export async function getCustomerByEmail(email: string): Promise<CustomerUser | null> {
+  const cleanEmail = email.toLowerCase().trim();
+  if (!cleanEmail) return null;
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('customers')
+        .select('*')
+        .ilike('email', cleanEmail)
+        .maybeSingle();
+
+      if (!error && data) {
+        return data as CustomerUser;
+      }
+    } catch (err) {
+      console.warn('Supabase getCustomerByEmail error:', err);
+    }
+  }
+
+  const customers = getLocalItem<CustomerUser[]>(STORAGE_KEYS.CUSTOMERS, []);
+  return customers.find((c) => c.email.toLowerCase().trim() === cleanEmail) || null;
+}
+
+export async function createOrUpdateCustomer(customerData: {
+  name: string;
+  email: string;
+  phone?: string;
+  shipping_address?: Order['shipping_address'];
+}): Promise<CustomerUser> {
+  const cleanEmail = customerData.email.toLowerCase().trim();
+  const existing = await getCustomerByEmail(cleanEmail);
+
+  const customerRecord: CustomerUser = {
+    id: existing?.id || `usr_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`,
+    name: customerData.name || existing?.name || 'Valued Patron',
+    email: cleanEmail,
+    phone: customerData.phone || existing?.phone || '',
+    shipping_address: customerData.shipping_address || existing?.shipping_address,
+    created_at: existing?.created_at || new Date().toISOString(),
+    role: 'customer',
+  };
+
+  // 1. Supabase persist
+  if (isSupabaseConfigured && supabase) {
+    try {
+      if (existing) {
+        await supabase.from('customers').update(customerRecord).eq('id', customerRecord.id);
+      } else {
+        await supabase.from('customers').insert([customerRecord]);
+      }
+    } catch (err) {
+      console.warn('Supabase customer persist warning:', err);
+    }
+  }
+
+  // 2. Local storage persist
+  const customers = getLocalItem<CustomerUser[]>(STORAGE_KEYS.CUSTOMERS, []);
+  const idx = customers.findIndex((c) => c.email.toLowerCase().trim() === cleanEmail);
+  if (idx >= 0) {
+    customers[idx] = customerRecord;
+  } else {
+    customers.unshift(customerRecord);
+  }
+  setLocalItem(STORAGE_KEYS.CUSTOMERS, customers);
+
+  // Set current user session in local storage
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(customerRecord));
+      window.dispatchEvent(new Event('keyaar_auth_change'));
+    } catch (e) {
+      console.warn('Failed to set current user in localStorage:', e);
+    }
+  }
+
+  return customerRecord;
 }
 
 export async function updateOrderStatus(orderId: string, status: Order['order_status']): Promise<boolean> {

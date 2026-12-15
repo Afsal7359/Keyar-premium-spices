@@ -58,8 +58,19 @@ export interface ShippingAddress {
   country: string;
 }
 
+export interface CustomerUser {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  shipping_address?: ShippingAddress;
+  created_at: string;
+  role?: 'customer' | 'admin';
+}
+
 export interface Order {
   id: string;
+  user_id?: string;
   customer_name: string;
   customer_email: string;
   customer_phone: string;
@@ -75,6 +86,7 @@ export interface Order {
   payment_status: 'pending' | 'paid' | 'failed';
   razorpay_order_id?: string;
   razorpay_payment_id?: string;
+  razorpay_signature?: string;
   order_status: 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
   tracking_number?: string;
   created_at: string;

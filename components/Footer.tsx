@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ShieldCheck, Truck, Award, Sparkles, Lock } from 'lucide-react';
+import { ShieldCheck, Truck, Award, Sparkles, Lock, MapPin, Mail, Phone, RotateCcw } from 'lucide-react';
 
 export default function Footer() {
   return (
@@ -20,13 +20,13 @@ export default function Footer() {
         className="container"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '48px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+          gap: '40px',
           marginBottom: '60px',
         }}
       >
         {/* Brand column */}
-        <div>
+        <div style={{ maxWidth: '340px' }}>
           <div
             style={{
               marginBottom: '20px',
@@ -45,11 +45,33 @@ export default function Footer() {
               }}
             />
           </div>
-          <p style={{ lineHeight: 1.7, marginBottom: '20px' }}>
+          <p style={{ lineHeight: 1.7, marginBottom: '16px' }}>
             Single-origin whole spices harvested exclusively at peak oil maturity.
             Graded by hand, batch-tested, and hermetically sealed to preserve the intense
             botanical aroma of the Malabar and High Range estates.
           </p>
+
+          {/* Registered Merchant Entity Details for Payment Gateway & KYC */}
+          <div
+            style={{
+              fontSize: '0.82rem',
+              color: 'var(--ivory-muted)',
+              borderLeft: '2px solid var(--gold)',
+              paddingLeft: '12px',
+              marginBottom: '20px',
+              lineHeight: 1.6,
+            }}
+          >
+            <strong style={{ color: 'var(--gold)', display: 'block' }}>Keyaar Plantations & Spices LLP</strong>
+            <span style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', marginTop: '4px' }}>
+              <MapPin size={13} style={{ flexShrink: 0, marginTop: '3px', color: 'var(--gold)' }} />
+              <span>Estate Office, Vandanmedu, Idukki District, Kerala — 685551, India</span>
+            </span>
+            <span style={{ display: 'block', marginTop: '4px', fontSize: '0.78rem', opacity: 0.85 }}>
+              FSSAI Lic: 11323999000124 | Spices Board Reg: CS/K1290/2024
+            </span>
+          </div>
+
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <span className="badge badge-gold">
               <Award size={12} /> 100% Single Origin
@@ -60,18 +82,18 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Quick Links */}
+        {/* Collection */}
         <div>
           <h4
             style={{
               color: 'var(--ivory)',
-              fontSize: '1.1rem',
+              fontSize: '1.05rem',
               marginBottom: '18px',
               fontFamily: 'var(--font-sans)',
               fontWeight: 600,
             }}
           >
-            Collection
+            Spice Vault
           </h4>
           <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <li>
@@ -107,7 +129,7 @@ export default function Footer() {
           <h4
             style={{
               color: 'var(--ivory)',
-              fontSize: '1.1rem',
+              fontSize: '1.05rem',
               marginBottom: '18px',
               fontFamily: 'var(--font-sans)',
               fontWeight: 600,
@@ -117,19 +139,77 @@ export default function Footer() {
           </h4>
           <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <li>
-              <Link href="/track-order">Track Your Order</Link>
+              <Link href="/about" style={{ transition: 'color 0.2s' }}>
+                About Our Estate & Heritage
+              </Link>
             </li>
             <li>
-              <Link href="/checkout">Express Checkout</Link>
+              <Link href="/contact" style={{ transition: 'color 0.2s' }}>
+                Contact & Support Desk
+              </Link>
             </li>
             <li>
-              <Link href="/#process">Our 4-Step Quality Craft</Link>
+              <Link href="/track-order" style={{ transition: 'color 0.2s' }}>
+                Track Order Consignment
+              </Link>
             </li>
             <li>
-              <Link href="/#sensory">Botanical Sensory Journey</Link>
+              <Link href="/checkout" style={{ transition: 'color 0.2s' }}>
+                Express Checkout
+              </Link>
             </li>
-            <li style={{ color: 'var(--ivory-muted)' }}>
-              Concierge: concierge@keyaarspices.com
+            <li style={{ marginTop: '6px' }}>
+              <a
+                href="mailto:concierge@keyaarspices.com"
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--ivory-muted)' }}
+              >
+                <Mail size={14} color="var(--gold)" /> concierge@keyaarspices.com
+              </a>
+            </li>
+            <li>
+              <a
+                href="tel:+919847012345"
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--ivory-muted)' }}
+              >
+                <Phone size={14} color="var(--gold)" /> +91 98470 12345
+              </a>
+            </li>
+          </ul>
+        </div>
+
+        {/* Legal & Compliance (Razorpay Merchant Mandatory) */}
+        <div>
+          <h4
+            style={{
+              color: 'var(--ivory)',
+              fontSize: '1.05rem',
+              marginBottom: '18px',
+              fontFamily: 'var(--font-sans)',
+              fontWeight: 600,
+            }}
+          >
+            Legal & Policies
+          </h4>
+          <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <li>
+              <Link href="/privacy-policy" style={{ transition: 'color 0.2s' }}>
+                Privacy Policy
+              </Link>
+            </li>
+            <li>
+              <Link href="/terms-and-conditions" style={{ transition: 'color 0.2s' }}>
+                Terms & Conditions
+              </Link>
+            </li>
+            <li>
+              <Link href="/refund-policy" style={{ transition: 'color 0.2s' }}>
+                Refund & Cancellation Policy
+              </Link>
+            </li>
+            <li>
+              <Link href="/shipping-policy" style={{ transition: 'color 0.2s' }}>
+                Shipping & Delivery Policy
+              </Link>
             </li>
           </ul>
         </div>
@@ -139,26 +219,30 @@ export default function Footer() {
           <h4
             style={{
               color: 'var(--ivory)',
-              fontSize: '1.1rem',
+              fontSize: '1.05rem',
               marginBottom: '18px',
               fontFamily: 'var(--font-sans)',
               fontWeight: 600,
             }}
           >
-            Our Guarantee
+            Buyer Protection
           </h4>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-              <Truck size={18} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span>Complimentary insured shipping on orders above ₹999 across India.</span>
+              <Truck size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ fontSize: '0.86rem' }}>Free insured priority air shipping across India on orders above ₹999.</span>
             </div>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-              <Lock size={18} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span>256-bit encrypted secure checkout with UPI, Cards, and Netbanking.</span>
+              <Lock size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ fontSize: '0.86rem' }}>PCI-DSS Level 1 Razorpay checkout. Supports UPI, Cards, Netbanking.</span>
             </div>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-              <ShieldCheck size={18} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span>Aroma lock guarantee — 100% replacement if seal integrity is broken.</span>
+              <RotateCcw size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ fontSize: '0.86rem' }}>Hassle-free 5-7 business day refund for transit damage or unsealed jars.</span>
+            </div>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+              <ShieldCheck size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span style={{ fontSize: '0.86rem' }}>Nitrogen-flushed botanical aroma preservation guarantee.</span>
             </div>
           </div>
         </div>
@@ -178,11 +262,26 @@ export default function Footer() {
           fontSize: '0.85rem',
         }}
       >
-        <span>© 2026 Keyaar Premium Spices. All Rights Reserved.</span>
-        <div style={{ display: 'flex', gap: '18px', alignItems: 'center' }}>
-          <span>Powered by Next.js & Supabase</span>
+        <span>© 2026 Keyaar Plantations & Spices LLP. All Rights Reserved.</span>
+
+        <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Link href="/privacy-policy" style={{ color: 'var(--mute)' }}>
+            Privacy
+          </Link>
+          <span style={{ color: 'var(--line)' }}>•</span>
+          <Link href="/terms-and-conditions" style={{ color: 'var(--mute)' }}>
+            Terms
+          </Link>
+          <span style={{ color: 'var(--line)' }}>•</span>
+          <Link href="/refund-policy" style={{ color: 'var(--mute)' }}>
+            Refunds
+          </Link>
+          <span style={{ color: 'var(--line)' }}>•</span>
+          <Link href="/shipping-policy" style={{ color: 'var(--mute)' }}>
+            Shipping
+          </Link>
           <span style={{ color: 'var(--gold)' }}>•</span>
-          <span>Secure Gateway Integration</span>
+          <span style={{ color: 'var(--gold-light)' }}>Protected by Razorpay Secured</span>
         </div>
       </div>
     </footer>

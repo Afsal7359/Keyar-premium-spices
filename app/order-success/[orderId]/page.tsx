@@ -1,18 +1,22 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { CheckCircle2, Printer, Truck, MapPin } from 'lucide-react';
+import { CheckCircle2, Printer, Truck, MapPin, UserCheck, CreditCard, ShieldCheck } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Order } from '@/types';
 import { getOrderById } from '@/lib/db';
+import { useAuth } from '@/context/AuthContext';
 
 export default function OrderSuccessPage() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const orderId = params?.orderId as string;
+  const isNewUser = searchParams?.get('is_new_user') === 'true';
 
+  const { user, isAuthenticated } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -62,7 +66,54 @@ export default function OrderSuccessPage() {
 
   return (
     <div style={{ padding: '40px 5vw 120px' }}>
-      <div className="container" style={{ maxWidth: '780px' }}>
+      <div className="container" style={{ maxWidth: '820px' }}>
+        {/* Automatic Account Creation Banner */}
+        {(isNewUser || isAuthenticated) && (
+          <div
+            style={{
+              padding: '18px 24px',
+              backgroundColor: 'rgba(212, 175, 55, 0.12)',
+              border: '1px solid var(--gold)',
+              borderRadius: '20px',
+              marginBottom: '28px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '16px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '50%',
+                  backgroundColor: 'rgba(212, 175, 55, 0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--gold-light)',
+                  flexShrink: 0,
+                }}
+              >
+                <UserCheck size={22} />
+              </div>
+              <div>
+                <strong style={{ color: 'var(--gold-light)', display: 'block', fontSize: '1.02rem' }}>
+                  {isNewUser ? 'Account Automatically Created & Logged In!' : 'Order Linked to Your Keyaar Account'}
+                </strong>
+                <span style={{ color: 'var(--mute)', fontSize: '0.86rem' }}>
+                  Connected to <b>{order.customer_email}</b>. You can track this harvest order and view receipts anytime.
+                </span>
+              </div>
+            </div>
+            <Link href="/account" className="btn btn-outline" style={{ fontSize: '0.85rem', padding: '8px 18px' }}>
+              View My Account & Orders
+            </Link>
+          </div>
+        )}
+
         {/* Success Card Header */}
         <div
           className="card-luxury"
@@ -113,7 +164,7 @@ export default function OrderSuccessPage() {
           </div>
 
           <span className="badge badge-moss" style={{ marginBottom: '12px' }}>
-            Payment Verified & Confirmed
+            {order.payment_method === 'razorpay' ? 'Razorpay Payment Verified & Confirmed' : 'Cash on Delivery Order Placed'}
           </span>
 
           <h1 style={{ fontSize: 'clamp(2rem, 4vw, 2.8rem)', marginBottom: '12px', color: 'var(--ivory)' }}>
@@ -127,7 +178,7 @@ export default function OrderSuccessPage() {
             style={{
               display: 'inline-flex',
               gap: '20px',
-              padding: '12px 24px',
+              padding: '14px 28px',
               backgroundColor: 'rgba(7, 19, 11, 0.8)',
               borderRadius: '16px',
               border: '1px solid var(--line)',
@@ -152,6 +203,17 @@ export default function OrderSuccessPage() {
               <span style={{ color: 'var(--mute)', display: 'block', fontSize: '0.78rem' }}>Total Amount</span>
               <strong style={{ color: 'var(--ivory)' }}>₹{order.total}</strong>
             </div>
+            {order.razorpay_payment_id && (
+              <>
+                <div style={{ width: '1px', background: 'var(--line)' }} />
+                <div>
+                  <span style={{ color: 'var(--mute)', display: 'block', fontSize: '0.78rem' }}>Payment ID</span>
+                  <strong style={{ color: 'var(--gold-light)', fontFamily: 'monospace' }}>
+                    {order.razorpay_payment_id}
+                  </strong>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -229,8 +291,11 @@ export default function OrderSuccessPage() {
           >
             <Printer size={16} /> Print Receipt
           </button>
-          <Link href="/track-order" className="btn btn-primary">
-            <Truck size={16} /> Track Shipment Status
+          <Link href="/account" className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <UserCheck size={16} /> My Account & Orders
+          </Link>
+          <Link href="/track-order" className="btn btn-outline">
+            <Truck size={16} /> Track Shipment
           </Link>
           <Link href="/shop" className="btn btn-outline">
             Continue Shopping

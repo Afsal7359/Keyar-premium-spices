@@ -2,16 +2,19 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   CreditCard,
   Truck,
   ArrowRight,
   Lock,
   AlertCircle,
+  ShieldCheck,
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
+import { useAuth } from '@/context/AuthContext';
 import { createOrder } from '@/lib/db';
-import { createPaymentOrder, loadRazorpayScript, verifyPayment } from '@/lib/payment';
+import { createPaymentOrder, loadRazorpayScript, verifyPayment, sendOrderConfirmationEmail } from '@/lib/payment';
 import RazorpayModal from '@/components/RazorpayModal';
 
 function generateOrderId(): string {
@@ -21,6 +24,7 @@ function generateOrderId(): string {
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, subtotal, discount, appliedCoupon, shippingFee, tax, grandTotal, clearCart } = useCart();
+  const { user, isAuthenticated, autoLoginAfterOrder } = useAuth();
 
   // Form fields
   const [formData, setFormData] = useState({
@@ -36,10 +40,28 @@ export default function CheckoutPage() {
     paymentMethod: 'razorpay' as 'razorpay' | 'cod',
   });
 
+  // Prefill authenticated customer details
+  React.useEffect(() => {
+    if (user) {
+      setFormData((prev) => ({
+        ...prev,
+        name: prev.name || user.name || '',
+        email: prev.email || user.email || '',
+        phone: prev.phone || user.phone || '',
+        street: prev.street || user.shipping_address?.street || '',
+        apartment: prev.apartment || user.shipping_address?.apartment || '',
+        city: prev.city || user.shipping_address?.city || '',
+        state: prev.state || user.shipping_address?.state || 'Kerala',
+        pincode: prev.pincode || user.shipping_address?.pincode || '',
+        country: prev.country || user.shipping_address?.country || 'India',
+      }));
+    }
+  }, [user]);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Razorpay test modal state
+  // Fallback modal state
   const [isRazorpayModalOpen, setIsRazorpayModalOpen] = useState(false);
   const [pendingOrderId, setPendingOrderId] = useState<string>('');
 
@@ -58,12 +80,29 @@ export default function CheckoutPage() {
     setErrorMessage(null);
 
     const generatedOrderId = generateOrderId();
+    setPendingOrderId(generatedOrderId);
 
+    // 1. CASH ON DELIVERY FLOW
     if (formData.paymentMethod === 'cod') {
-      // Direct Cash on Delivery placement
       try {
+        // Auto-create or fetch customer account & auto-login
+        const customer = await autoLoginAfterOrder({
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone,
+          shipping_address: {
+            street: formData.street,
+            apartment: formData.apartment,
+            city: formData.city,
+            state: formData.state,
+            pincode: formData.pincode,
+            country: formData.country,
+          },
+        });
+
         const order = await createOrder({
           id: generatedOrderId,
+          user_id: customer.id,
           customer_name: formData.name,
           customer_email: formData.email,
           customer_phone: formData.phone,
@@ -87,8 +126,13 @@ export default function CheckoutPage() {
           order_status: 'Processing',
         });
 
+        // Trigger transactional confirmation emails (Customer + Admin) via backend
+        sendOrderConfirmationEmail(order).catch((err) => {
+          console.warn('Background email dispatch note:', err);
+        });
+
         clearCart();
-        router.push(`/order-success/${order.id}`);
+        router.push(`/order-success/${order.id}?is_new_user=${!isAuthenticated}`);
       } catch (err) {
         console.error('Order creation error:', err);
         setErrorMessage('Failed to place order. Please try again.');
@@ -97,50 +141,95 @@ export default function CheckoutPage() {
       return;
     }
 
-    // Razorpay Flow
+    // 2. OFFICIAL RAZORPAY GATEWAY FLOW
     try {
-      // 1. Create order via Payment Backend API
+      // Step A: Create order via Payment Backend API (with server-side price check)
       const rzpOrder = await createPaymentOrder({
         amount: grandTotal,
         receipt: generatedOrderId,
         customerName: formData.name,
         customerEmail: formData.email,
         customerPhone: formData.phone,
+        items,
+        subtotal,
       });
 
-      setPendingOrderId(generatedOrderId);
-
-      // 2. Try loading official Razorpay Checkout SDK
+      // Step B: Load official Razorpay Checkout SDK
       const hasSdk = await loadRazorpayScript();
-      const RazorpayConstructor = (window as unknown as { Razorpay?: new (opts: unknown) => { open: () => void } }).Razorpay;
+      const RazorpayConstructor = (
+        window as unknown as {
+          Razorpay?: new (opts: unknown) => {
+            open: () => void;
+            on: (event: string, callback: (resp: unknown) => void) => void;
+          };
+        }
+      ).Razorpay;
 
-      if (hasSdk && RazorpayConstructor && process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID && !process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID.includes('rzp_test_Keyaar')) {
-        // Genuine live/sandbox Razorpay window
-        const options = {
-          key: rzpOrder.key,
-          amount: rzpOrder.amount,
-          currency: rzpOrder.currency,
+      const activeRazorpayKey =
+        rzpOrder.key ||
+        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
+        'rzp_test_KeyaarSpices2026';
+
+      if (hasSdk && RazorpayConstructor && activeRazorpayKey) {
+        // Genuine Razorpay Checkout Window (supports UPI, Cards, Netbanking)
+        const options: Record<string, unknown> = {
+          key: activeRazorpayKey,
+          amount: rzpOrder.amount || Math.round(grandTotal * 100),
+          currency: rzpOrder.currency || 'INR',
           name: 'Keyaar Premium Spices',
-          description: `Order ${generatedOrderId}`,
-          order_id: rzpOrder.orderId,
-          handler: async function (response: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }) {
-            await handlePaymentSuccess(response.razorpay_payment_id, response.razorpay_order_id);
+          description: `Single-Origin Harvest Order #${generatedOrderId}`,
+          image: '/images/logo.png',
+          handler: async function (response: {
+            razorpay_payment_id: string;
+            razorpay_order_id?: string;
+            razorpay_signature?: string;
+          }) {
+            await handlePaymentSuccess(
+              response.razorpay_payment_id,
+              response.razorpay_order_id,
+              response.razorpay_signature
+            );
           },
           prefill: {
             name: formData.name,
             email: formData.email,
             contact: formData.phone,
           },
+          notes: {
+            receipt: generatedOrderId,
+            shipping_address: `${formData.street}, ${formData.city}, ${formData.state} - ${formData.pincode}`,
+          },
           theme: {
             color: '#d4af37',
+            backdrop_color: 'rgba(7, 19, 11, 0.85)',
+          },
+          modal: {
+            ondismiss: function () {
+              setIsSubmitting(false);
+            },
           },
         };
 
+        // Attach server order_id if generated by Razorpay SDK
+        if (
+          rzpOrder.orderId &&
+          !rzpOrder.orderId.includes('mock') &&
+          !rzpOrder.orderId.includes('sandbox')
+        ) {
+          options.order_id = rzpOrder.orderId;
+        }
+
         const rzpInstance = new RazorpayConstructor(options);
+        rzpInstance.on('payment.failed', function (resp: unknown) {
+          const typedResp = resp as { error?: { description?: string } };
+          setErrorMessage(`Payment declined: ${typedResp.error?.description || 'Transaction failed.'}`);
+          setIsSubmitting(false);
+        });
+
         rzpInstance.open();
         setIsSubmitting(false);
       } else {
-        // Interactive Test Modal (supports test sandbox with mock backend like backend.aura.com/api/payment)
+        // Fallback simulator modal if checkout.js was blocked or unavailable
         setIsRazorpayModalOpen(true);
         setIsSubmitting(false);
       }
@@ -151,18 +240,29 @@ export default function CheckoutPage() {
     }
   };
 
-  const handlePaymentSuccess = async (paymentId: string, rzpOrderId?: string) => {
+  const handlePaymentSuccess = async (paymentId: string, rzpOrderId?: string, rzpSignature?: string) => {
     setIsRazorpayModalOpen(false);
     setIsSubmitting(true);
 
     try {
-      await verifyPayment({
-        razorpay_order_id: rzpOrderId || pendingOrderId,
-        razorpay_payment_id: paymentId,
+      // Auto-create customer account & auto-login if guest
+      const customer = await autoLoginAfterOrder({
+        name: formData.name,
+        email: formData.email,
+        phone: formData.phone,
+        shipping_address: {
+          street: formData.street,
+          apartment: formData.apartment,
+          city: formData.city,
+          state: formData.state,
+          pincode: formData.pincode,
+          country: formData.country,
+        },
       });
 
-      const order = await createOrder({
-        id: pendingOrderId || `AUR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      const orderPayload = {
+        id: pendingOrderId || `KYR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        user_id: customer.id,
         customer_name: formData.name,
         customer_email: formData.email,
         customer_phone: formData.phone,
@@ -181,15 +281,32 @@ export default function CheckoutPage() {
         shipping_fee: shippingFee,
         tax,
         total: grandTotal,
-        payment_method: 'razorpay',
-        payment_status: 'paid',
-        razorpay_order_id: rzpOrderId || 'order_mock',
+        payment_method: 'razorpay' as const,
+        payment_status: 'paid' as const,
+        razorpay_order_id: rzpOrderId || 'order_paid',
         razorpay_payment_id: paymentId,
-        order_status: 'Processing',
+        razorpay_signature: rzpSignature,
+        order_status: 'Processing' as const,
+      };
+
+      // Cryptographically verify payment on backend & persist
+      await verifyPayment({
+        razorpay_order_id: rzpOrderId || pendingOrderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: rzpSignature,
+        order_data: orderPayload,
+      });
+
+      // Save order in database & localStorage
+      const order = await createOrder(orderPayload);
+
+      // Trigger confirmation emails (Customer + Admin)
+      sendOrderConfirmationEmail(order).catch((err) => {
+        console.warn('Background email dispatch note:', err);
       });
 
       clearCart();
-      router.push(`/order-success/${order.id}`);
+      router.push(`/order-success/${order.id}?is_new_user=${!isAuthenticated}`);
     } catch (err) {
       console.error('Error saving order after payment:', err);
       setErrorMessage('Payment succeeded, but error creating order record. Please contact concierge.');
@@ -215,9 +332,45 @@ export default function CheckoutPage() {
         <h1 style={{ fontSize: 'clamp(2.2rem, 4vw, 3.2rem)', marginBottom: '8px' }}>
           Secure <em>Checkout</em>
         </h1>
-        <p style={{ color: 'var(--mute)', marginBottom: '40px' }}>
+        <p style={{ color: 'var(--mute)', marginBottom: '24px' }}>
           Please provide delivery details for your nitrogen-sealed single-origin spices.
         </p>
+
+        {isAuthenticated && user ? (
+          <div
+            style={{
+              padding: '10px 16px',
+              backgroundColor: 'rgba(212, 175, 55, 0.1)',
+              border: '1px solid rgba(212, 175, 55, 0.3)',
+              borderRadius: '12px',
+              color: 'var(--gold-light)',
+              fontSize: '0.86rem',
+              marginBottom: '32px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <span>Logged in as <b>{user.name}</b> ({user.email}). Details autofilled from your profile.</span>
+          </div>
+        ) : (
+          <div
+            style={{
+              padding: '10px 16px',
+              backgroundColor: 'rgba(74, 120, 86, 0.12)',
+              border: '1px solid rgba(74, 120, 86, 0.25)',
+              borderRadius: '12px',
+              color: '#c8e6c9',
+              fontSize: '0.84rem',
+              marginBottom: '32px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <span>⚡ <b>Instant Guest Checkout:</b> An account will be automatically created with your email upon order completion.</span>
+          </div>
+        )}
 
         {errorMessage && (
           <div
@@ -552,9 +705,68 @@ export default function CheckoutPage() {
                 )}
               </button>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '16px', color: 'var(--mute)', fontSize: '0.8rem' }}>
-                <Lock size={14} color="var(--gold)" />
-                <span>256-Bit Bank-Grade Encryption</span>
+              {/* Razorpay Merchant Compliance Notice & Consent */}
+              <div
+                style={{
+                  marginTop: '16px',
+                  padding: '12px 14px',
+                  backgroundColor: 'rgba(212, 175, 55, 0.05)',
+                  border: '1px solid rgba(212, 175, 55, 0.15)',
+                  borderRadius: '12px',
+                  fontSize: '0.78rem',
+                  lineHeight: 1.6,
+                  color: 'var(--mute)',
+                  textAlign: 'center',
+                }}
+              >
+                By proceeding, you agree to Keyaar Premium Spices&apos;{' '}
+                <Link
+                  href="/terms-and-conditions"
+                  target="_blank"
+                  style={{ color: 'var(--gold)', textDecoration: 'underline' }}
+                >
+                  Terms &amp; Conditions
+                </Link>
+                ,{' '}
+                <Link
+                  href="/privacy-policy"
+                  target="_blank"
+                  style={{ color: 'var(--gold)', textDecoration: 'underline' }}
+                >
+                  Privacy Policy
+                </Link>
+                , and{' '}
+                <Link
+                  href="/refund-policy"
+                  target="_blank"
+                  style={{ color: 'var(--gold)', textDecoration: 'underline' }}
+                >
+                  Refund Policy
+                </Link>
+                . Orders can be modified within 12 hours before estate dispatch.
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '14px',
+                  marginTop: '14px',
+                  color: 'var(--mute)',
+                  fontSize: '0.78rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Lock size={13} color="var(--gold)" />
+                  <span>256-Bit Encrypted</span>
+                </div>
+                <span>•</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <ShieldCheck size={13} color="var(--gold)" />
+                  <span>Razorpay PCI-DSS Level 1</span>
+                </div>
               </div>
             </div>
           </div>
