@@ -462,6 +462,7 @@ export default function AdminPage() {
       category: productForm.category,
       origin: productForm.origin.trim(),
       grade: productForm.grade.trim(),
+      imageUrl: productForm.imageUrl.trim(),
       harvest_year: productForm.harvest_year.trim(),
       aroma_notes: aromaNotes.length > 0 ? aromaNotes : ['Single-Origin', 'Reserve'],
       sizes_prices: productForm.sizes_prices,
@@ -2012,6 +2013,19 @@ export default function AdminPage() {
                     <span style={{ fontSize: '0.75rem', color: 'var(--gold-light)' }}>
                       {cloudinaryStatus}
                     </span>
+                  )}
+                  {productForm.imageUrl && (
+                    <img
+                      src={productForm.imageUrl}
+                      alt="Product preview"
+                      style={{
+                        width: '56px',
+                        height: '56px',
+                        objectFit: 'cover',
+                        borderRadius: '8px',
+                        border: '1px solid var(--line)',
+                      }}
+                    />
                   )}
                 </div>
               </div>

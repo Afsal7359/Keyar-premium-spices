@@ -20,6 +20,7 @@ export interface Product {
   aroma_notes: string[];
   sizes_prices: SizePriceOption[];
   images: string[];
+  imageUrl?: string;
   is_featured: boolean;
   stock_status?: string;
   rating: number;
