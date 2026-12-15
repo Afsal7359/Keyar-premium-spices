@@ -39,37 +39,19 @@ import {
   saveSiteSettings,
   DEFAULT_SITE_SETTINGS,
 } from '@/lib/db';
-import { isSupabaseConfigured } from '@/lib/supabase';
-
-// Secure credentials (configurable via environment or default secure vault)
-const ADMIN_CREDENTIALS = {
-  email: process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'admin@keyaarspices.com',
-  password: process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'KeyaarAdmin@2026!',
-  secretKey: process.env.NEXT_PUBLIC_ADMIN_SECRET_KEY || 'KYR2026',
-};
-
-const AUTH_STORAGE_KEY = 'keyaar_admin_auth_session_v1';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/aurum/api';
+const ADMIN_TOKEN_KEY = 'aurum_admin_jwt';
 const LOCKOUT_KEY = 'keyaar_admin_lockout_v1';
 
 export default function AdminPage() {
   // ---------------- AUTHENTICATION & SECURITY STATE ----------------
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      const session = sessionStorage.getItem(AUTH_STORAGE_KEY);
-      if (session) {
-        const parsed = JSON.parse(session);
-        return Boolean(parsed?.authenticated && parsed?.expiresAt > Date.now());
-      }
-    } catch {
-      return false;
-    }
-    return false;
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [loginSecret, setLoginSecret] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginAttempts, setLoginAttempts] = useState(0);
@@ -163,8 +145,39 @@ export default function AdminPage() {
     return () => clearInterval(interval);
   }, [lockoutSeconds]);
 
-  // Handle Login submission with rate limiting
-  const handleLogin = (e: React.FormEvent) => {
+  // Check existing JWT session on mount
+  useEffect(() => {
+    let active = true;
+    const token = typeof window !== 'undefined' ? localStorage.getItem(ADMIN_TOKEN_KEY) : null;
+    if (!token) {
+      setIsAuthChecking(false);
+      return;
+    }
+    fetch(`${API_BASE}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res.ok) {
+          setIsAuthenticated(true);
+        } else {
+          localStorage.removeItem(ADMIN_TOKEN_KEY);
+          setIsAuthenticated(false);
+        }
+      })
+      .catch(() => {
+        if (active) setIsAuthenticated(false);
+      })
+      .finally(() => {
+        if (active) setIsAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Handle Login submission with backend JWT Auth + rate limiting
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
 
@@ -174,42 +187,45 @@ export default function AdminPage() {
     }
 
     const cleanEmail = loginEmail.trim().toLowerCase();
-    const cleanPassword = loginPassword.trim();
-    const cleanSecret = loginSecret.trim();
+    const cleanPassword = loginPassword;
 
-    const isMatch =
-      cleanEmail === ADMIN_CREDENTIALS.email.toLowerCase() &&
-      cleanPassword === ADMIN_CREDENTIALS.password &&
-      cleanSecret === ADMIN_CREDENTIALS.secretKey;
+    setIsLoggingIn(true);
+    try {
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password: cleanPassword }),
+      });
+      const data = await res.json();
 
-    if (isMatch) {
-      const sessionPayload = {
-        authenticated: true,
-        email: cleanEmail,
-        loginAt: Date.now(),
-        expiresAt: Date.now() + 1000 * 60 * 60 * 12, // 12-hour session
-      };
-      sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionPayload));
+      if (!res.ok || !data.token) {
+        const newAttempts = loginAttempts + 1;
+        setLoginAttempts(newAttempts);
+
+        if (newAttempts >= 5) {
+          const lockoutUntil = Date.now() + 60 * 1000;
+          localStorage.setItem(LOCKOUT_KEY, lockoutUntil.toString());
+          setLockoutSeconds(60);
+          setLoginError('Too many failed authorization attempts. System locked for 60 seconds.');
+        } else {
+          setLoginError(data?.error || `Invalid credentials. (${5 - newAttempts} attempts remaining)`);
+        }
+        return;
+      }
+
+      localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
       setIsAuthenticated(true);
       setLoginAttempts(0);
       showToast('Master Vault Authenticated Successfully');
-    } else {
-      const newAttempts = loginAttempts + 1;
-      setLoginAttempts(newAttempts);
-
-      if (newAttempts >= 5) {
-        const lockoutUntil = Date.now() + 60 * 1000; // 60-second penalty
-        localStorage.setItem(LOCKOUT_KEY, lockoutUntil.toString());
-        setLockoutSeconds(60);
-        setLoginError('Too many failed authorization attempts. System locked for 60 seconds.');
-      } else {
-        setLoginError(`Invalid credentials or secret passkey. (${5 - newAttempts} attempts remaining)`);
-      }
+    } catch {
+      setLoginError('Unable to reach authentication server.');
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
-  const handleLogout = () => {
-    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+  const handleLogout = async () => {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
     setIsAuthenticated(false);
     showToast('Secure Session Terminated');
   };
@@ -235,16 +251,19 @@ export default function AdminPage() {
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
-    Promise.all([getProducts(), getOrders(), getCoupons(), getSiteSettings()]).then(
-      ([pList, oList, cList, sSettings]) => {
+    setIsLoadingData(true);
+    Promise.all([getProducts(), getOrders(), getCoupons(), getSiteSettings()])
+      .then(([pList, oList, cList, sSettings]) => {
         if (active) {
           setProducts(pList);
           setOrders(oList);
           setCoupons(cList);
           setSiteSettings(sSettings);
         }
-      }
-    );
+      })
+      .finally(() => {
+        if (active) setIsLoadingData(false);
+      });
     return () => {
       active = false;
     };
@@ -658,35 +677,9 @@ export default function AdminPage() {
               </div>
             </div>
 
-            <div>
-              <label
-                style={{
-                  display: 'block',
-                  fontSize: '0.82rem',
-                  color: 'var(--ivory)',
-                  marginBottom: '6px',
-                  fontFamily: 'var(--font-cond)',
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                Secret Vault Key (2FA PIN)
-              </label>
-              <input
-                type="password"
-                value={loginSecret}
-                onChange={(e) => setLoginSecret(e.target.value)}
-                placeholder="KYR2026"
-                required
-                disabled={isLockedOut}
-                className="input-field"
-                style={{ fontSize: '0.92rem' }}
-              />
-            </div>
-
             <button
               type="submit"
-              disabled={isLockedOut}
+              disabled={isLockedOut || isLoggingIn}
               className="btn btn-primary"
               style={{
                 width: '100%',
@@ -694,34 +687,13 @@ export default function AdminPage() {
                 marginTop: '8px',
                 fontSize: '1rem',
                 fontWeight: 600,
-                opacity: isLockedOut ? 0.5 : 1,
-                cursor: isLockedOut ? 'not-allowed' : 'pointer',
+                opacity: isLockedOut || isLoggingIn ? 0.6 : 1,
+                cursor: isLockedOut || isLoggingIn ? 'not-allowed' : 'pointer',
               }}
             >
-              <Shield size={16} /> Authenticate & Access
+              <Shield size={16} /> {isLoggingIn ? 'Authenticating...' : 'Authenticate & Access'}
             </button>
           </form>
-
-          {/* Quick Credential Hint for Admin Owner */}
-          <div
-            style={{
-              marginTop: '24px',
-              padding: '12px 14px',
-              borderRadius: '10px',
-              background: 'rgba(14, 32, 21, 0.7)',
-              border: '1px solid var(--line)',
-              fontSize: '0.76rem',
-              color: 'var(--mute)',
-              lineHeight: 1.5,
-            }}
-          >
-            <div style={{ color: 'var(--gold-light)', fontWeight: 600, marginBottom: '4px' }}>
-              Vault Passkeys:
-            </div>
-            <div>Email: <code style={{ color: 'var(--ivory)' }}>admin@keyaarspices.com</code></div>
-            <div>Password: <code style={{ color: 'var(--ivory)' }}>KeyaarAdmin@2026!</code></div>
-            <div>Secret Key: <code style={{ color: 'var(--ivory)' }}>KYR2026</code></div>
-          </div>
         </div>
       </div>
     );
@@ -814,7 +786,7 @@ export default function AdminPage() {
                   textTransform: 'uppercase',
                 }}
               >
-                {isSupabaseConfigured ? 'Supabase Cloud DB' : 'Encrypted Local DB'}
+                MongoDB Backend DB
               </span>
             </div>
           </div>
