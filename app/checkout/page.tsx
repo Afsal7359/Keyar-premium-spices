@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
+import ShippingOptionsPicker from '@/components/ShippingOptionsPicker';
 import { errorMessage } from '@/lib/api';
 import {
   placeOrder,
@@ -27,7 +28,8 @@ type RazorpayInstance = { open: () => void; on: (event: string, cb: (resp: unkno
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, subtotal, discount, appliedCoupon, shippingFee, tax, grandTotal, clearCart, settings } = useCart();
+  const { items, subtotal, discount, appliedCoupon, shippingFee, tax, grandTotal, clearCart, settings, shippingOptions, selectedShipping } =
+    useCart();
   const { user, isAuthenticated, adoptSession } = useAuth();
   const codEnabled = settings.cod_enabled !== false;
 
@@ -110,6 +112,7 @@ export default function CheckoutPage() {
         items: items.map((i) => ({ productId: i.productId, size: i.size, quantity: i.quantity })),
         coupon_code: appliedCoupon?.code,
         payment_method: paymentMethod,
+        shipping_option_id: selectedShipping?.id,
       });
     } catch (err) {
       setErrorMessage(errorMessage(err, 'Failed to place order. Please try again.'));
@@ -402,10 +405,20 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              {/* Step 3: Payment Method */}
+              {/* Step 3: Delivery method (courier) — hidden when shipping is free for everyone */}
+              {shippingOptions.length > 0 && (
+                <div className="card-luxury" style={{ padding: '28px', borderRadius: '24px' }}>
+                  <h3 style={{ fontSize: '1.3rem', marginBottom: '20px', color: 'var(--ivory)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ color: 'var(--gold)' }}>3.</span> Delivery Method
+                  </h3>
+                  <ShippingOptionsPicker />
+                </div>
+              )}
+
+              {/* Step 4: Payment Method */}
               <div className="card-luxury" style={{ padding: '28px', borderRadius: '24px' }}>
                 <h3 style={{ fontSize: '1.3rem', marginBottom: '20px', color: 'var(--ivory)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ color: 'var(--gold)' }}>3.</span> Payment Method
+                  <span style={{ color: 'var(--gold)' }}>{shippingOptions.length > 0 ? 4 : 3}.</span> Payment Method
                 </h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   {/* Razorpay Option */}
@@ -519,11 +532,11 @@ export default function CheckoutPage() {
                   </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>GST (5%)</span>
+                  <span>GST ({settings.tax_rate}%)</span>
                   <span style={{ color: 'var(--ivory)' }}>₹{tax}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Insured Shipping</span>
+                  <span>Shipping{selectedShipping ? ` · ${selectedShipping.name}` : ''}</span>
                   <span style={{ color: shippingFee === 0 ? '#a5d6a7' : 'var(--ivory)' }}>
                     {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
                   </span>

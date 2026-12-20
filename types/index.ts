@@ -82,6 +82,8 @@ export interface Order {
   discount: number;
   coupon_code?: string;
   shipping_fee: number;
+  shipping_method?: { id: string; name: string; eta?: string };
+  courier?: string;
   tax: number;
   total: number;
   payment_method: 'razorpay' | 'cod';
@@ -105,10 +107,22 @@ export interface Review {
   created_at: string;
 }
 
+export interface ShippingOption {
+  id: string;
+  name: string;
+  eta: string;
+  fee: number;
+  /** Order subtotal at which this option ships free; 0 = never free. */
+  free_above: number;
+  enabled: boolean;
+}
+
 export interface SiteSettings {
   announcement_bar: string;
   free_shipping_threshold: number;
   shipping_fee: number;
+  shipping_enabled: boolean;
+  shipping_options: ShippingOption[];
   tax_rate: number;
   hero_badge: string;
   hero_title: string;

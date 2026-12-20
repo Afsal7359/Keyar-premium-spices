@@ -1,8 +1,9 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { CartItem, Product, Coupon, SiteSettings } from '@/types';
-import { validateCoupon, getSiteSettings, getProducts, DEFAULT_SITE_SETTINGS } from '@/lib/db';
+import { CartItem, Product, Coupon, SiteSettings, ShippingOption } from '@/types';
+import { activeShippingOptions, shippingFeeFor } from '@/lib/shipping';
+import { validateCoupon, getSiteSettings, getProducts, primeCatalog } from '@/lib/db';
 
 interface CartContextType {
   items: CartItem[];
@@ -20,6 +21,10 @@ interface CartContextType {
   applyCoupon: (code: string) => Promise<{ success: boolean; message: string }>;
   removeCoupon: () => void;
   shippingFee: number;
+  /** Couriers the shopper can pick (empty when shipping is free / switched off). */
+  shippingOptions: ShippingOption[];
+  selectedShipping?: ShippingOption;
+  setShippingOptionId: (id: string) => void;
   tax: number;
   grandTotal: number;
   freeShippingThreshold: number;
@@ -35,14 +40,35 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const CART_STORAGE_KEY = 'keyaar_cart_items_v1';
 const COUPON_STORAGE_KEY = 'keyaar_cart_coupon_v1';
 const WISHLIST_STORAGE_KEY = 'keyaar_wishlist_v1';
+const SHIPPING_STORAGE_KEY = 'keyaar_shipping_option_v1';
 
-export function CartProvider({ children }: { children: React.ReactNode }) {
+export function CartProvider({
+  children,
+  initialSettings,
+  initialProducts,
+}: {
+  children: React.ReactNode;
+  initialSettings: SiteSettings;
+  initialProducts: Product[];
+}) {
+  // Hand the server-rendered catalog to the browser cache once, so pages and
+  // the basket read it instantly instead of fetching it again.
+  useState(() => primeCatalog({ products: initialProducts, settings: initialSettings }));
   const [items, setItems] = useState<CartItem[]>([]);
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [wishlist, setWishlist] = useState<string[]>([]);
-  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [settings, setSettings] = useState<SiteSettings>(initialSettings);
   const [hasLoadedStorage, setHasLoadedStorage] = useState(false);
+  const [shippingOptionId, setShippingOptionIdState] = useState<string>('');
+  const setShippingOptionId = (id: string) => {
+    setShippingOptionIdState(id);
+    try {
+      localStorage.setItem(SHIPPING_STORAGE_KEY, id);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   // Load from local storage
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -55,6 +81,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
         const storedWishlist = localStorage.getItem(WISHLIST_STORAGE_KEY);
         if (storedWishlist) setWishlist(JSON.parse(storedWishlist));
+
+        const storedShipping = localStorage.getItem(SHIPPING_STORAGE_KEY);
+        if (storedShipping) setShippingOptionIdState(storedShipping);
       } catch (e) {
         console.warn('Error loading cart state from localStorage:', e);
       }
@@ -179,9 +208,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   // Same rules the backend applies when it prices the order (settings in the DB).
-  const freeShippingThreshold = Number(settings.free_shipping_threshold) || 0;
-  const freeShippingRemaining = Math.max(0, freeShippingThreshold - subtotal);
-  const shippingFee = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : Number(settings.shipping_fee) || 0;
+  // The chosen courier falls back to the first one if it was switched off.
+  const shippingOptions = activeShippingOptions(settings);
+  const selectedShipping = shippingOptions.find((o) => o.id === shippingOptionId) || shippingOptions[0];
+  const shippingFee = shippingFeeFor(selectedShipping, subtotal);
+  // 0 = no "spend ₹X more for free shipping" bar for this option.
+  const freeShippingThreshold = Number(selectedShipping?.free_above) || 0;
+  const freeShippingRemaining = freeShippingThreshold > 0 ? Math.max(0, freeShippingThreshold - subtotal) : 0;
 
   let discount = 0;
   if (appliedCoupon && subtotal > 0) {
@@ -241,6 +274,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         applyCoupon,
         removeCoupon,
         shippingFee,
+        shippingOptions,
+        selectedShipping,
+        setShippingOptionId,
         tax,
         grandTotal,
         freeShippingThreshold,

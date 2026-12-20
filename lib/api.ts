@@ -45,12 +45,14 @@ type Auth = 'none' | 'admin' | 'customer';
 
 export async function apiRequest<T = unknown>(
   path: string,
-  { method = 'GET', body, auth = 'none', headers = {}, cache }: {
+  { method = 'GET', body, auth = 'none', headers = {}, cache, next }: {
     method?: string;
     body?: unknown;
     auth?: Auth;
     headers?: Record<string, string>;
     cache?: RequestCache;
+    /** Server-side data cache (ISR): { revalidate, tags } */
+    next?: { revalidate?: number; tags?: string[] };
   } = {}
 ): Promise<T> {
   const h: Record<string, string> = { ...headers };
@@ -64,7 +66,7 @@ export async function apiRequest<T = unknown>(
       method,
       headers: h,
       body: body === undefined ? undefined : JSON.stringify(body),
-      cache: cache ?? 'no-store',
+      ...(next ? { next } : { cache: cache ?? 'no-store' }),
     });
   } catch {
     throw new ApiError(0, 'Could not reach the server. Please check your connection and try again.');

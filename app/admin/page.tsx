@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
+  Truck,
   Package,
   ShoppingBag,
   Tag,
@@ -22,12 +23,15 @@ import {
   EyeOff,
   Globe,
   AlertCircle,
+  AlertTriangle,
   Save,
   Search,
   X,
 } from 'lucide-react';
 import { Product, Order, Coupon, SizePriceOption, SiteSettings } from '@/types';
-import { adminApi, getSiteSettings, DEFAULT_SITE_SETTINGS } from '@/lib/db';
+import { adminApi, getSiteSettings, DEFAULT_SITE_SETTINGS, invalidateClientCatalog } from '@/lib/db';
+import ImagePicker from '@/components/admin/ImagePicker';
+import ShippingSettingsEditor from '@/components/admin/ShippingSettingsEditor';
 import { API_BASE, ApiError, tokens, errorMessage } from '@/lib/api';
 const LOCKOUT_KEY = 'keyaar_admin_lockout_v1';
 
@@ -60,7 +64,7 @@ export default function AdminPage() {
   const isLockedOut = lockoutSeconds > 0;
 
   // ---------------- DASHBOARD DATA STATE ----------------
-  const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'content' | 'coupons'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'products' | 'orders' | 'content' | 'shipping' | 'coupons'>('overview');
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
@@ -81,7 +85,7 @@ export default function AdminPage() {
     grade: 'Grade A+ Super Bold',
     harvest_year: '2026 Reserve',
     aroma_notes_str: 'Citrus, Eucalyptus, Sweet',
-    imageUrl: '/images/spices/cardamom.jpg',
+    images: [] as string[],
     is_featured: true,
     stock_status: 'In Stock',
     sizes_prices: [
@@ -93,10 +97,17 @@ export default function AdminPage() {
     ] as SizePriceOption[],
   });
 
-  // Cloudinary Upload state
-  const [cloudinaryStatus, setCloudinaryStatus] = useState<string | null>(null);
+  // Image uploads in flight: Save buttons stay disabled until they finish.
+  // Progress (0–100) of every upload in flight, keyed by upload id.
+  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
+  const uploadValues = Object.values(uploadProgress);
+  const isUploading = uploadValues.length > 0;
+  const uploadPercent = isUploading ? Math.round(uploadValues.reduce((a, b) => a + b, 0) / uploadValues.length) : 0;
+
+  const busyClass = isUploading ? ' btn-busy' : '';
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [trackingDraft, setTrackingDraft] = useState('');
+  const [courierDraft, setCourierDraft] = useState('');
 
   // ---------------- COUPON MODAL STATE ----------------
   const [isAddCouponOpen, setIsAddCouponOpen] = useState(false);
@@ -112,10 +123,33 @@ export default function AdminPage() {
 
   // ---------------- TOAST FEEDBACK ----------------
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<'success' | 'warning'>('success');
+  const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, kind: 'success' | 'warning' = 'success') => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3500);
+    setToastKind(kind);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  // Latest upload state for event handlers (never a stale render's copy).
+  const uploadStateRef = React.useRef({ isUploading, uploadPercent });
+  React.useEffect(() => {
+    uploadStateRef.current = { isUploading, uploadPercent };
+  }, [isUploading, uploadPercent]);
+
+  /**
+   * Guard for actions that must wait for image uploads (save, close, publish).
+   * Returns true (and warns) when the click has to be ignored.
+   */
+  const blockedByUpload = (e?: React.SyntheticEvent) => {
+    const { isUploading: busy, uploadPercent: pct } = uploadStateRef.current;
+    if (!busy) return false;
+    e?.preventDefault();
+    e?.stopPropagation();
+    showToast(`Image is still uploading (${pct}%). Please wait until it finishes.`, 'warning');
+    return true;
   };
 
   // Lockout countdown timer
@@ -198,6 +232,7 @@ export default function AdminPage() {
         setLoginAttempts(newAttempts);
 
         if (newAttempts >= 5) {
+          // eslint-disable-next-line react-hooks/purity -- runs in the login submit handler, not during render
           const lockoutUntil = Date.now() + 60 * 1000;
           localStorage.setItem(LOCKOUT_KEY, lockoutUntil.toString());
           setLockoutSeconds(60);
@@ -276,61 +311,72 @@ export default function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
-  // ---------------- CLOUDINARY UPLOAD (SIGNED VIA BACKEND, < 2MB LIMIT) ----------------
-  const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2MB
+  // ---------------- IMAGE UPLOAD (resized in the browser, signed via backend) ----------------
+  const MAX_SOURCE_BYTES = 20 * 1024 * 1024; // originals up to 20MB; they are resized before upload
 
-  const uploadImageToCloudinary = async (file: File): Promise<string | null> => {
-    if (file.size > MAX_IMAGE_BYTES) {
-      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-      showToast(`Image too large (${sizeMb}MB). Max allowed size is 2MB.`);
-      setCloudinaryStatus(`Rejected: ${sizeMb}MB exceeds 2MB limit.`);
-      return null;
-    }
-
-    setCloudinaryStatus('Compressing & uploading to Cloudinary...');
-    const base64 = await new Promise<string>((resolve, reject) => {
+  // Resize to max 1600px and re-encode as JPEG so phone photos upload fast.
+  const compressImage = (file: File) =>
+    new Promise<string>((resolve, reject) => {
       const img = new window.Image();
       const objectUrl = URL.createObjectURL(file);
       img.onload = () => {
         URL.revokeObjectURL(objectUrl);
-        const maxW = 1200;
-        const scale = img.width > maxW ? maxW / img.width : 1;
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext('2d');
-        if (!ctx) return reject(new Error('Canvas unavailable'));
+        if (!ctx) return reject(new Error('Your browser cannot process images'));
+        ctx.fillStyle = '#ffffff'; // transparent PNGs get a white background
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        if (dataUrl.length > 3_500_000) dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+        resolve(dataUrl);
       };
-      img.onerror = (err) => {
+      img.onerror = () => {
         URL.revokeObjectURL(objectUrl);
-        reject(err);
+        reject(new Error('That file is not a readable image'));
       };
       img.src = objectUrl;
     });
 
+  /** Uploads one image and returns its URL. Throws with a readable message. */
+  const uploadImage = async (file: File): Promise<string> => {
+    if (!file.type.startsWith('image/')) throw new Error('Only image files can be uploaded');
+    if (file.size > MAX_SOURCE_BYTES) {
+      throw new Error(`Image is ${(file.size / (1024 * 1024)).toFixed(1)}MB; the limit is 20MB`);
+    }
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const setPct = (pct: number) => setUploadProgress((prev) => ({ ...prev, [id]: pct }));
+    setPct(2);
     try {
-      const url = await adminApi.uploadImage(base64);
-      setCloudinaryStatus('Upload Successful!');
-      showToast('Image uploaded and linked');
+      const dataUrl = await compressImage(file); // resizing: first 10%
+      setPct(10);
+      // sending: 10–95%, then Cloudinary finishes: 100%
+      const url = await adminApi.uploadImage(dataUrl, (p) => setPct(10 + Math.round(p * 0.85)));
+      setPct(100);
       return url;
     } catch (err) {
-      setCloudinaryStatus(errorMessage(err, 'Upload failed'));
-      handleApiError(err, 'Upload failed');
-      return null;
+      if (err instanceof ApiError && err.status === 401) handleApiError(err, 'Session expired');
+      throw new Error(errorMessage(err, 'Upload failed'));
+    } finally {
+      setUploadProgress((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     }
   };
 
-  const handleCloudinaryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Product picker: returns null on failure after showing a toast.
+  const uploadProductImage = async (file: File): Promise<string | null> => {
     try {
-      const url = await uploadImageToCloudinary(file);
-      if (url) setProductForm((prev) => ({ ...prev, imageUrl: url }));
+      return await uploadImage(file);
     } catch (err) {
-      console.warn('Cloudinary upload error:', err);
-      setCloudinaryStatus('Upload failed');
+      showToast(errorMessage(err, 'Upload failed'));
+      throw err;
     }
   };
 
@@ -340,11 +386,13 @@ export default function AdminPage() {
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
     try {
-      const url = await uploadImageToCloudinary(file);
-      if (url) setSiteSettings((prev) => ({ ...prev, [field]: url }));
+      const url = await uploadImage(file);
+      setSiteSettings((prev) => ({ ...prev, [field]: url }));
+      showToast('Image uploaded — remember to save settings');
     } catch (err) {
-      console.warn('Site image upload error:', err);
+      showToast(errorMessage(err, 'Upload failed'));
     }
   };
 
@@ -362,7 +410,7 @@ export default function AdminPage() {
       grade: 'Grade A+ Super Bold',
       harvest_year: '2026 Reserve',
       aroma_notes_str: 'Citrus, Eucalyptus, Sweet Flora',
-      imageUrl: '/images/spices/cardamom.jpg',
+      images: [],
       is_featured: true,
       stock_status: 'In Stock',
       sizes_prices: [
@@ -389,7 +437,7 @@ export default function AdminPage() {
       grade: product.grade || '',
       harvest_year: product.harvest_year || '',
       aroma_notes_str: (product.aroma_notes || []).join(', '),
-      imageUrl: product.images?.[0] || product.imageUrl || '/images/spices/cardamom.jpg',
+      images: product.images?.length ? [...product.images] : product.imageUrl ? [product.imageUrl] : [],
       is_featured: product.is_featured,
       stock_status: product.stock_status || 'In Stock',
       sizes_prices:
@@ -440,6 +488,11 @@ export default function AdminPage() {
       showToast('Please enter a product title');
       return;
     }
+    if (blockedByUpload()) return;
+    if (productForm.images.length === 0) {
+      showToast('Add at least one product image');
+      return;
+    }
 
     const aromaNotes = productForm.aroma_notes_str
       .split(',')
@@ -459,7 +512,7 @@ export default function AdminPage() {
       category: productForm.category,
       origin: productForm.origin.trim(),
       grade: productForm.grade.trim(),
-      imageUrl: productForm.imageUrl.trim(),
+      imageUrl: productForm.images[0],
       harvest_year: productForm.harvest_year.trim(),
       aroma_notes: aromaNotes.length > 0 ? aromaNotes : ['Single-Origin', 'Reserve'],
       sizes_prices: productForm.sizes_prices.map((sp) => ({
@@ -467,7 +520,7 @@ export default function AdminPage() {
         price: Number(sp.price),
         stock: Number(sp.stock),
       })),
-      images: [productForm.imageUrl],
+      images: productForm.images,
       is_featured: productForm.is_featured,
       stock_status: productForm.stock_status,
     };
@@ -476,6 +529,7 @@ export default function AdminPage() {
     try {
       if (editingProductId) await adminApi.updateProduct(editingProductId, productPayload);
       else await adminApi.createProduct(productPayload);
+      adminApi.refreshStorefront();
       await refreshData();
       setIsProductModalOpen(false);
       showToast(editingProductId ? `Updated ${productForm.name}` : `Created ${productForm.name}`);
@@ -490,6 +544,7 @@ export default function AdminPage() {
     if (confirm(`Permanently remove "${name}" from Keyaar Catalog?`)) {
       try {
         await adminApi.deleteProduct(id);
+        adminApi.refreshStorefront();
         await refreshData();
         showToast(`Deleted ${name}`);
       } catch (err) {
@@ -501,7 +556,7 @@ export default function AdminPage() {
   // ---------------- ORDER HANDLERS ----------------
   const handleOrderUpdate = async (
     orderId: string,
-    patch: Partial<Pick<Order, 'order_status' | 'payment_status' | 'tracking_number'>>,
+    patch: Partial<Pick<Order, 'order_status' | 'payment_status' | 'tracking_number' | 'courier'>>,
     message: string
   ) => {
     try {
@@ -594,11 +649,29 @@ export default function AdminPage() {
   // ---------------- SITE SETTINGS CMS HANDLER ----------------
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (blockedByUpload()) return;
     try {
       setSiteSettings(await adminApi.saveSettings(siteSettings));
+      invalidateClientCatalog();
+      adminApi.refreshStorefront();
       showToast('Storefront content and settings updated live!');
     } catch (err) {
       handleApiError(err, 'Could not save settings.');
+    }
+  };
+
+  // Shipping tab saves only its own keys, so unsaved CMS edits are untouched.
+  const handleSaveShipping = async (draft: Pick<SiteSettings, 'shipping_enabled' | 'shipping_options'>) => {
+    try {
+      const saved = await adminApi.saveSettings(draft);
+      setSiteSettings((prev) => ({ ...prev, shipping_enabled: saved.shipping_enabled, shipping_options: saved.shipping_options }));
+      invalidateClientCatalog();
+      adminApi.refreshStorefront();
+      showToast('Shipping & courier settings saved');
+      return true;
+    } catch (err) {
+      handleApiError(err, 'Could not save shipping settings.');
+      return false;
     }
   };
 
@@ -839,7 +912,8 @@ export default function AdminPage() {
             bottom: '24px',
             right: '24px',
             zIndex: 100,
-            background: 'linear-gradient(135deg, var(--gold), #bd962c)',
+            background:
+              toastKind === 'warning' ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, var(--gold), #bd962c)',
             color: '#120e03',
             padding: '14px 24px',
             borderRadius: '12px',
@@ -851,7 +925,7 @@ export default function AdminPage() {
             animation: 'fadeIn 0.25s ease',
           }}
         >
-          <Check size={18} /> {toastMsg}
+          {toastKind === 'warning' ? <AlertTriangle size={18} /> : <Check size={18} />} {toastMsg}
         </div>
       )}
 
@@ -1053,6 +1127,27 @@ export default function AdminPage() {
             }}
           >
             <Globe size={16} /> Website Content CMS
+          </button>
+
+          <button
+            onClick={() => setActiveTab('shipping')}
+            style={{
+              padding: '10px 20px',
+              borderRadius: '24px',
+              border: activeTab === 'shipping' ? '1px solid var(--gold)' : '1px solid transparent',
+              background: activeTab === 'shipping' ? 'rgba(212, 175, 55, 0.15)' : 'transparent',
+              color: activeTab === 'shipping' ? 'var(--gold-light)' : 'var(--mute)',
+              fontFamily: 'var(--font-cond)',
+              fontSize: '0.92rem',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Truck size={16} /> Shipping & Couriers
           </button>
 
           <button
@@ -1437,6 +1532,7 @@ export default function AdminPage() {
                             onClick={() => {
                               setSelectedOrder(o);
                               setTrackingDraft(o.tracking_number || '');
+                              setCourierDraft(o.courier || o.shipping_method?.name || '');
                             }}
                             className="btn btn-outline btn-sm"
                             style={{ fontSize: '0.75rem', padding: '4px 10px' }}
@@ -1477,7 +1573,7 @@ export default function AdminPage() {
               {/* Announcement Bar */}
               <div>
                 <h3 style={{ fontSize: '1.1rem', color: 'var(--gold-light)', marginBottom: '12px' }}>
-                  1. Top Announcement Bar & Shipping
+                  1. Top Announcement Bar & Tax
                 </h3>
                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
                   <div>
@@ -1491,28 +1587,12 @@ export default function AdminPage() {
                       className="input-field"
                     />
                   </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
-                      Free Shipping Min Amount (₹)
-                    </label>
-                    <input
-                      type="number"
-                      value={siteSettings.free_shipping_threshold}
-                      onChange={(e) => setSiteSettings({ ...siteSettings, free_shipping_threshold: Number(e.target.value) })}
-                      className="input-field"
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
-                      Shipping Fee below threshold (₹)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={siteSettings.shipping_fee}
-                      onChange={(e) => setSiteSettings({ ...siteSettings, shipping_fee: Number(e.target.value) })}
-                      className="input-field"
-                    />
+                  <div style={{ alignSelf: 'end', fontSize: '0.8rem', color: 'var(--mute)' }}>
+                    Shipping charges & couriers are managed in the{' '}
+                    <button type="button" onClick={() => setActiveTab('shipping')} style={{ background: 'none', border: 'none', color: 'var(--gold-light)', textDecoration: 'underline', cursor: 'pointer', padding: 0 }}>
+                      Shipping & Couriers
+                    </button>{' '}
+                    tab.
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
@@ -1590,11 +1670,12 @@ export default function AdminPage() {
                         className="input-field"
                         style={{ flex: 1, minWidth: '220px' }}
                       />
-                      <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Upload size={14} /> Choose Image (&lt;2MB)
+                      <label className={`btn btn-outline btn-sm${busyClass}`} onClick={(e) => blockedByUpload(e)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <Upload size={14} /> {isUploading ? `Uploading… ${uploadPercent}%` : 'Choose Image'}
                         <input
                           type="file"
-                          accept="image/*"
+                          disabled={isUploading}
+                          accept="image/png,image/jpeg,image/webp"
                           style={{ display: 'none' }}
                           onChange={(e) => handleSiteImageUpload('hero_image', e)}
                         />
@@ -1626,7 +1707,7 @@ export default function AdminPage() {
                   {(['sensory_image_1', 'sensory_image_2', 'sensory_image_3'] as const).map((field, idx) => (
                     <div key={field}>
                       <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
-                        Sensory Dimension Image {idx + 1} (Max 2MB)
+                        Sensory Dimension Image {idx + 1}
                       </label>
                       <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                         {siteSettings[field] && (
@@ -1644,11 +1725,12 @@ export default function AdminPage() {
                           className="input-field"
                           style={{ flex: 1, minWidth: '220px' }}
                         />
-                        <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <Upload size={14} /> Choose Image (&lt;2MB)
+                        <label className={`btn btn-outline btn-sm${busyClass}`} onClick={(e) => blockedByUpload(e)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <Upload size={14} /> {isUploading ? `Uploading… ${uploadPercent}%` : 'Choose Image'}
                           <input
                             type="file"
-                            accept="image/*"
+                            disabled={isUploading}
+                            accept="image/png,image/jpeg,image/webp"
                             style={{ display: 'none' }}
                             onChange={(e) => handleSiteImageUpload(field, e)}
                           />
@@ -1756,8 +1838,14 @@ export default function AdminPage() {
                 >
                   Send test email to the admin notification address
                 </button>
-                <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%' }}>
-                  <Save size={18} /> Publish Content Changes Live
+                <button
+                  type="submit"
+                  className={`btn btn-primary btn-lg${busyClass}`}
+                  style={{ width: '100%' }}
+                  aria-disabled={isUploading}
+                  onClick={(e) => blockedByUpload(e)}
+                >
+                  <Save size={18} /> {isUploading ? `Image uploading… ${uploadPercent}%` : 'Publish Content Changes Live'}
                 </button>
               </div>
             </form>
@@ -1765,6 +1853,12 @@ export default function AdminPage() {
         )}
 
         {/* ==================== TAB 5: COUPONS ==================== */}
+        {activeTab === 'shipping' && (
+          <div style={{ maxWidth: '1100px' }}>
+            <ShippingSettingsEditor settings={siteSettings} onSave={handleSaveShipping} />
+          </div>
+        )}
+
         {activeTab === 'coupons' && (
           <div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '20px' }}>
@@ -1879,8 +1973,8 @@ export default function AdminPage() {
                 {editingProductId ? `Edit Spice: ${productForm.name}` : 'Add New Single-Origin Spice'}
               </h2>
               <button
-                onClick={() => setIsProductModalOpen(false)}
-                className="btn-icon"
+                onClick={(e) => !blockedByUpload(e) && setIsProductModalOpen(false)}
+                className={`btn-icon${busyClass}`}
                 style={{ width: '36px', height: '36px' }}
               >
                 <X size={18} />
@@ -2089,84 +2183,14 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Image URL & Upload */}
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
-                  Product Primary Image URL
-                </label>
-                <input
-                  type="text"
-                  value={productForm.imageUrl}
-                  onChange={(e) => setProductForm({ ...productForm, imageUrl: e.target.value })}
-                  className="input-field"
-                  style={{ marginBottom: '8px' }}
-                />
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--mute)' }}>Presets:</span>
-                  <button
-                    type="button"
-                    onClick={() => setProductForm({ ...productForm, imageUrl: '/images/spices/cardamom.jpg' })}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                  >
-                    Cardamom
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProductForm({ ...productForm, imageUrl: '/images/spices/pepper.jpg' })}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                  >
-                    Black Pepper
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProductForm({ ...productForm, imageUrl: '/images/spices/clove.jpg' })}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                  >
-                    Clove
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProductForm({ ...productForm, imageUrl: '/images/spices/mace.jpg' })}
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                  >
-                    Mace
-                  </button>
-                  <label
-                    className="btn btn-outline btn-sm"
-                    style={{ fontSize: '0.72rem', padding: '3px 8px', cursor: 'pointer' }}
-                  >
-                    Upload New Image
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleCloudinaryUpload}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-                  {cloudinaryStatus && (
-                    <span style={{ fontSize: '0.75rem', color: 'var(--gold-light)' }}>
-                      {cloudinaryStatus}
-                    </span>
-                  )}
-                  {productForm.imageUrl && (
-                    <img
-                      src={productForm.imageUrl}
-                      alt="Product preview"
-                      style={{
-                        width: '56px',
-                        height: '56px',
-                        objectFit: 'cover',
-                        borderRadius: '8px',
-                        border: '1px solid var(--line)',
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
+              {/* Images: preview, upload & media library */}
+              <ImagePicker
+                value={productForm.images}
+                onChange={(images) => setProductForm((prev) => ({ ...prev, images }))}
+                upload={uploadProductImage}
+                progress={isUploading ? uploadPercent : null}
+                onBlocked={() => blockedByUpload()}
+              />
 
               {/* Featured & Stock Status */}
               <div style={{ display: 'flex', gap: '24px', alignItems: 'center', paddingTop: '8px' }}>
@@ -2214,13 +2238,26 @@ export default function AdminPage() {
               >
                 <button
                   type="button"
-                  onClick={() => setIsProductModalOpen(false)}
-                  className="btn btn-outline"
+                  onClick={(e) => !blockedByUpload(e) && setIsProductModalOpen(false)}
+                  className={`btn btn-outline${busyClass}`}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={isSavingProduct}>
-                  <Check size={16} /> {isSavingProduct ? 'Saving...' : editingProductId ? 'Save Changes' : 'Publish to Catalog'}
+                <button
+                  type="submit"
+                  className={`btn btn-primary${busyClass}`}
+                  disabled={isSavingProduct}
+                  aria-disabled={isUploading}
+                  onClick={(e) => blockedByUpload(e)}
+                >
+                  <Check size={16} />{' '}
+                  {isUploading
+                    ? `Image uploading… ${uploadPercent}%`
+                    : isSavingProduct
+                      ? 'Saving...'
+                      : editingProductId
+                        ? 'Save Changes'
+                        : 'Publish to Catalog'}
                 </button>
               </div>
             </form>
@@ -2268,7 +2305,10 @@ export default function AdminPage() {
                   Order: {selectedOrder.id}
                 </h3>
                 <span style={{ fontSize: '0.78rem', color: 'var(--mute)' }}>
-                  Tracking: {selectedOrder.tracking_number}
+                  Delivery: {selectedOrder.shipping_method?.name || '—'}
+                  {selectedOrder.shipping_method?.eta ? ` (${selectedOrder.shipping_method.eta})` : ''} ·{' '}
+                  {selectedOrder.shipping_fee > 0 ? `₹${selectedOrder.shipping_fee}` : 'FREE'}
+                  {selectedOrder.tracking_number ? ` · AWB ${selectedOrder.tracking_number}` : ''}
                 </span>
               </div>
               <button onClick={() => setSelectedOrder(null)} className="btn-icon" style={{ width: '36px', height: '36px' }}>
@@ -2323,8 +2363,22 @@ export default function AdminPage() {
               </div>
 
               <div style={{ borderTop: '1px solid var(--line)', paddingTop: '12px' }}>
-                <div style={{ color: 'var(--gold-light)', fontWeight: 600, marginBottom: '6px' }}>Courier tracking / AWB:</div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ color: 'var(--gold-light)', fontWeight: 600, marginBottom: '6px' }}>Courier & tracking / AWB:</div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    value={courierDraft}
+                    onChange={(e) => setCourierDraft(e.target.value)}
+                    placeholder="Courier (e.g. Blue Dart)"
+                    list="courier-names"
+                    className="input-field"
+                    style={{ fontSize: '0.9rem', maxWidth: '220px' }}
+                  />
+                  <datalist id="courier-names">
+                    {(siteSettings.shipping_options || []).map((o) => (
+                      <option key={o.id} value={o.name} />
+                    ))}
+                  </datalist>
                   <input
                     type="text"
                     value={trackingDraft}
@@ -2336,7 +2390,9 @@ export default function AdminPage() {
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
-                    onClick={() => handleOrderUpdate(selectedOrder.id, { tracking_number: trackingDraft }, 'Tracking number saved')}
+                    onClick={() =>
+                      handleOrderUpdate(selectedOrder.id, { tracking_number: trackingDraft, courier: courierDraft }, 'Courier & tracking saved')
+                    }
                   >
                     Save
                   </button>

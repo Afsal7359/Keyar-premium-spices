@@ -372,3 +372,15 @@ em {
   }
 }
 
+
+/* Admin: actions blocked while an image is uploading (still clickable, to explain why). */
+.btn-busy,
+.btn-busy:hover {
+  background: #4a4f4c !important;
+  border-color: #5c625e !important;
+  color: #b9c0bb !important;
+  box-shadow: none !important;
+  filter: grayscale(1);
+  cursor: not-allowed !important;
+  transform: none !important;
+}

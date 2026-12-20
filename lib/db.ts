@@ -3,23 +3,101 @@
  * (MongoDB); there is no local/mock fallback.
  */
 import { Product, Coupon, Order, Review, SiteSettings, CustomerUser } from '@/types';
-import { apiRequest } from '@/lib/api';
+import { apiRequest, tokens, API_BASE, ApiError } from '@/lib/api';
 
 type Data<T> = { data: T };
 
+export interface MediaItem {
+  url: string;
+  source: 'upload' | 'product' | 'site' | 'builtin';
+  used_by: string[];
+  created_at?: string;
+}
+
 // ---------------- PUBLIC: PRODUCTS / SETTINGS / REVIEWS ----------------
+//
+// Catalog data is read far more often than it changes, so:
+//  - on the server, fetches are cached (ISR) under the 'catalog' tag and
+//    refreshed every 60s or immediately when the admin saves (/api/revalidate);
+//  - in the browser, one shared copy is kept in memory: concurrent callers
+//    share a single request and later callers get it instantly, refreshed in
+//    the background when older than CLIENT_FRESH_MS.
+export const CATALOG_TAG = 'catalog';
+export const CATALOG_REVALIDATE_SECONDS = 60;
+const isServer = typeof window === 'undefined';
+const serverCache = { next: { revalidate: CATALOG_REVALIDATE_SECONDS, tags: [CATALOG_TAG] } };
+const CLIENT_FRESH_MS = 30_000;
+
+type Entry<T> = { value?: T; at: number; pending?: Promise<T> };
+const clientCache = new Map<string, Entry<unknown>>();
+
+function cachedClient<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const entry = clientCache.get(key) as Entry<T> | undefined;
+  const refresh = () => {
+    const pending = load()
+      .then((value) => {
+        clientCache.set(key, { value, at: Date.now() });
+        return value;
+      })
+      .catch((err) => {
+        const e = clientCache.get(key) as Entry<T> | undefined;
+        if (e) e.pending = undefined;
+        throw err;
+      });
+    clientCache.set(key, { ...(entry || { at: 0 }), pending });
+    return pending;
+  };
+  if (entry?.value !== undefined) {
+    if (Date.now() - entry.at > CLIENT_FRESH_MS && !entry.pending) refresh().catch(() => {});
+    return Promise.resolve(entry.value);
+  }
+  return entry?.pending || refresh();
+}
+
+/** Seeds the browser cache with data the server already rendered. */
+export function primeCatalog(data: { products?: Product[]; settings?: SiteSettings }) {
+  if (isServer) return;
+  const now = Date.now();
+  if (data.products?.length && !clientCache.get('products')?.value) {
+    clientCache.set('products', { value: data.products, at: now });
+  }
+  if (data.settings && !clientCache.get('settings')?.value) {
+    clientCache.set('settings', { value: data.settings, at: now });
+  }
+}
+
+/** Forget cached catalog data in this tab (after the admin saves). */
+export function invalidateClientCatalog() {
+  clientCache.clear();
+}
+
+/** Instant, synchronous read of what the browser already has (or undefined). */
+export function peekProducts(): Product[] | undefined {
+  return clientCache.get('products')?.value as Product[] | undefined;
+}
+
+async function fetchProducts(): Promise<Product[]> {
+  return (await apiRequest<Data<Product[]>>('/products', isServer ? serverCache : {})).data || [];
+}
+
 export async function getProducts(): Promise<Product[]> {
   try {
-    return (await apiRequest<Data<Product[]>>('/products')).data || [];
+    return isServer ? await fetchProducts() : await cachedClient('products', fetchProducts);
   } catch (err) {
     console.error('Failed to load products:', err);
     return [];
   }
 }
 
-export async function getProductBySlug(slug: string): Promise<Product | null> {
+export async function getProductBySlug(slug: string, { fresh = false } = {}): Promise<Product | null> {
+  if (!isServer && !fresh) {
+    const known = peekProducts()?.find((p) => p.slug === slug);
+    if (known) return known;
+  }
   try {
-    return (await apiRequest<Data<Product>>(`/products/${encodeURIComponent(slug)}`)).data;
+    return (
+      await apiRequest<Data<Product>>(`/products/${encodeURIComponent(slug)}`, isServer ? serverCache : {})
+    ).data;
   } catch {
     return null;
   }
@@ -33,6 +111,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   announcement_bar: '',
   free_shipping_threshold: 999,
   shipping_fee: 99,
+  shipping_enabled: true,
+  shipping_options: [],
   tax_rate: 5,
   cod_enabled: true,
   hero_badge: '',
@@ -60,10 +140,14 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   craft_step_4_desc: '',
 };
 
+async function fetchSettings(): Promise<SiteSettings> {
+  const { data } = await apiRequest<Data<SiteSettings>>('/settings', isServer ? serverCache : {});
+  return { ...DEFAULT_SITE_SETTINGS, ...data };
+}
+
 export async function getSiteSettings(): Promise<SiteSettings> {
   try {
-    const { data } = await apiRequest<Data<SiteSettings>>('/settings');
-    return { ...DEFAULT_SITE_SETTINGS, ...data };
+    return isServer ? await fetchSettings() : await cachedClient('settings', fetchSettings);
   } catch (err) {
     console.error('Failed to load site settings:', err);
     return DEFAULT_SITE_SETTINGS;
@@ -122,7 +206,7 @@ export async function getOrderById(id: string, accessToken?: string | null): Pro
 
 export async function trackOrder(orderId: string, email: string) {
   return (
-    await apiRequest<Data<Pick<Order, 'id' | 'order_status' | 'payment_status' | 'payment_method' | 'tracking_number' | 'created_at' | 'total' | 'items'>>>(
+    await apiRequest<Data<Pick<Order, 'id' | 'order_status' | 'payment_status' | 'payment_method' | 'tracking_number' | 'courier' | 'created_at' | 'total' | 'items'>>>(
       '/orders/track',
       { method: 'POST', body: { order_id: orderId, email } }
     )
@@ -139,7 +223,10 @@ export const adminApi = {
   deleteProduct: (id: string) => apiRequest(`/admin/products/${encodeURIComponent(id)}`, { method: 'DELETE', auth: 'admin' }),
 
   getOrders: async () => (await apiRequest<Data<Order[]>>('/admin/orders', { auth: 'admin' })).data,
-  updateOrder: async (id: string, patch: Partial<Pick<Order, 'order_status' | 'payment_status' | 'tracking_number'>>) =>
+  updateOrder: async (
+    id: string,
+    patch: Partial<Pick<Order, 'order_status' | 'payment_status' | 'tracking_number' | 'courier'>>
+  ) =>
     (await apiRequest<Data<Order>>(`/admin/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, auth: 'admin' })).data,
   deleteOrder: (id: string) => apiRequest(`/admin/orders/${encodeURIComponent(id)}`, { method: 'DELETE', auth: 'admin' }),
   resendOrderEmails: (id: string) =>
@@ -157,6 +244,40 @@ export const adminApi = {
 
   sendTestEmail: () => apiRequest<{ message: string }>('/admin/email/test', { method: 'POST', auth: 'admin' }),
 
-  uploadImage: async (dataUrl: string) =>
-    (await apiRequest<{ url: string }>('/admin/upload', { method: 'POST', body: { image: dataUrl }, auth: 'admin' })).url,
+  /** Clears the storefront page cache so the change is visible right away. */
+  refreshStorefront: () =>
+    fetch('/api/revalidate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokens.admin() || ''}` },
+    }).catch(() => undefined),
+
+  getMedia: async () => (await apiRequest<Data<MediaItem[]>>('/admin/media', { auth: 'admin' })).data,
+  removeMedia: (url: string) =>
+    apiRequest(`/admin/media?url=${encodeURIComponent(url)}`, { method: 'DELETE', auth: 'admin' }),
+
+  /** Uploads a data-URL image; onProgress gets 0–100 while the bytes are sent. */
+  uploadImage: (dataUrl: string, onProgress?: (percent: number) => void) =>
+    new Promise<string>((resolve, reject) => {
+      // XHR (not fetch) because only XHR reports upload progress.
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/admin/upload`);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+      const token = tokens.admin();
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+      };
+      xhr.onload = () => {
+        let json: { url?: string; error?: string } = {};
+        try {
+          json = JSON.parse(xhr.responseText);
+        } catch {
+          /* non-JSON */
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && json.url) resolve(json.url);
+        else reject(new ApiError(xhr.status, json.error || `Upload failed (HTTP ${xhr.status}).`));
+      };
+      xhr.onerror = () => reject(new ApiError(0, 'Could not reach the server. Please check your connection.'));
+      xhr.send(JSON.stringify({ image: dataUrl }));
+    }),
 };

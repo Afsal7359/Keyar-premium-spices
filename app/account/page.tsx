@@ -647,7 +647,7 @@ export default function AccountPage() {
                         )}
                         {ord.tracking_number && (
                           <span style={{ marginLeft: ord.razorpay_payment_id ? '12px' : 0 }}>
-                            Tracking: <b style={{ color: 'var(--ivory)' }}>{ord.tracking_number}</b>
+                            {ord.courier ? `${ord.courier} ` : ''}Tracking: <b style={{ color: 'var(--ivory)' }}>{ord.tracking_number}</b>
                           </span>
                         )}
                       </div>

@@ -274,11 +274,11 @@ export default function OrderSuccessPage() {
               </div>
             )}
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>GST (5%)</span>
+              <span>GST</span>
               <span style={{ color: 'var(--ivory)' }}>₹{order.tax}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Insured Shipping</span>
+              <span>Shipping{order.shipping_method?.name ? ` · ${order.shipping_method.name}` : ''}</span>
               <span style={{ color: order.shipping_fee === 0 ? '#a5d6a7' : 'var(--ivory)' }}>
                 {order.shipping_fee === 0 ? 'FREE' : `₹${order.shipping_fee}`}
               </span>

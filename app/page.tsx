@@ -7,9 +7,9 @@ import ProductCard from '@/components/ProductCard';
 import SensoryMarquee from '@/components/SensoryMarquee';
 import SensoryShowcase from '@/components/SensoryShowcase';
 
-// Products and CMS text are edited in /admin, so render per request instead of
-// freezing whatever the API returned at build time.
-export const dynamic = 'force-dynamic';
+// Served from cache for instant loads; refreshed every 60s and right after the
+// admin saves products or content (see /api/revalidate).
+export const revalidate = 60;
 
 export default async function HomePage() {
   const [products, siteSettings] = await Promise.all([getProducts(), getSiteSettings()]);

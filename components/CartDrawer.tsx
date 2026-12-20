@@ -19,6 +19,8 @@ export default function CartDrawer() {
     applyCoupon,
     removeCoupon,
     shippingFee,
+    selectedShipping,
+    settings,
     tax,
     grandTotal,
     freeShippingThreshold,
@@ -50,7 +52,8 @@ export default function CartDrawer() {
 
   if (!isCartOpen) return null;
 
-  const progressPercent = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
+  const progressPercent =
+    freeShippingThreshold > 0 ? Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100)) : 100;
 
   return (
     <div
@@ -117,7 +120,8 @@ export default function CartDrawer() {
           </button>
         </div>
 
-        {/* Free shipping progress bar */}
+        {/* Free shipping progress bar (only when the chosen courier has a free-above amount) */}
+        {freeShippingThreshold > 0 && (
         <div
           style={{
             padding: '12px 24px',
@@ -165,6 +169,7 @@ export default function CartDrawer() {
             />
           </div>
         </div>
+        )}
 
         {/* Items List */}
         <div
@@ -389,11 +394,11 @@ export default function CartDrawer() {
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Estimated GST (5%)</span>
+                <span>Estimated GST ({settings.tax_rate}%)</span>
                 <span style={{ color: 'var(--ivory)' }}>₹{tax}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Insured Shipping</span>
+                <span>Shipping{selectedShipping ? ` · ${selectedShipping.name}` : ''}</span>
                 <span style={{ color: shippingFee === 0 ? '#a5d6a7' : 'var(--ivory)' }}>
                   {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
                 </span>

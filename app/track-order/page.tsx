@@ -115,7 +115,7 @@ function TrackOrderContent() {
                     </span>
                     {order.tracking_number && (
                       <span style={{ display: 'block', fontSize: '0.82rem', color: 'var(--mute)', marginTop: '4px' }}>
-                        Carrier AWB: <b>{order.tracking_number}</b>
+                        {order.courier || 'Carrier'} AWB: <b>{order.tracking_number}</b>
                       </span>
                     )}
                   </div>

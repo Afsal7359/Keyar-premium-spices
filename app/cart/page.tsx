@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Tag, Check, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
+import ShippingOptionsPicker from '@/components/ShippingOptionsPicker';
 
 export default function CartPage() {
   const {
@@ -18,6 +19,8 @@ export default function CartPage() {
     applyCoupon,
     removeCoupon,
     shippingFee,
+    selectedShipping,
+    settings,
     tax,
     grandTotal,
     freeShippingThreshold,
@@ -39,7 +42,8 @@ export default function CartPage() {
     if (res.success) setCouponCode('');
   };
 
-  const progressPercent = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
+  const progressPercent =
+    freeShippingThreshold > 0 ? Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100)) : 100;
 
   if (items.length === 0) {
     return (
@@ -91,7 +95,8 @@ export default function CartPage() {
           </Link>
         </div>
 
-        {/* Free Shipping Alert Bar */}
+        {/* Free Shipping Alert Bar (only when the chosen courier has a free-above amount) */}
+        {freeShippingThreshold > 0 && (
         <div
           style={{
             padding: '16px 20px',
@@ -125,6 +130,7 @@ export default function CartPage() {
             />
           </div>
         </div>
+        )}
 
         {/* Main Grid: Items Table & Order Summary */}
         <div
@@ -319,11 +325,12 @@ export default function CartPage() {
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>GST (5%)</span>
+                <span>GST ({settings.tax_rate}%)</span>
                 <span style={{ color: 'var(--ivory)' }}>₹{tax}</span>
               </div>
+              <ShippingOptionsPicker compact />
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Insured Courier</span>
+                <span>Shipping{selectedShipping ? ` · ${selectedShipping.name}` : ''}</span>
                 <span style={{ color: shippingFee === 0 ? '#a5d6a7' : 'var(--ivory)' }}>
                   {shippingFee === 0 ? 'FREE' : `₹${shippingFee}`}
                 </span>

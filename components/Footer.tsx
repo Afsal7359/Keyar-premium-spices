@@ -1,20 +1,12 @@
-'use client';
-
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ShieldCheck, Truck, Award, Sparkles, Lock, MapPin, Mail, Phone, RotateCcw } from 'lucide-react';
-import { getSiteSettings, getProducts, DEFAULT_SITE_SETTINGS } from '@/lib/db';
 import { SiteSettings, Product } from '@/types';
+import { shippingHeadline } from '@/lib/shipping';
 
-export default function Footer() {
-  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
-  const [products, setProducts] = useState<Product[]>([]);
-
-  useEffect(() => {
-    getSiteSettings().then((s) => setSettings(s)).catch(() => {});
-    getProducts().then(setProducts);
-  }, []);
+// Rendered on the server with the catalog the root layout already loaded.
+export default function Footer({ settings, products }: { settings: SiteSettings; products: Product[] }) {
   return (
     <footer
       style={{
@@ -228,7 +220,7 @@ export default function Footer() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
               <Truck size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span style={{ fontSize: '0.86rem' }}>Free insured priority air shipping across India on orders above ₹{settings.free_shipping_threshold}.</span>
+              <span style={{ fontSize: '0.86rem' }}>Insured delivery across India · {shippingHeadline(settings)}.</span>
             </div>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
               <Lock size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />

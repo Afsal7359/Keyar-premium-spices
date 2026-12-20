@@ -11,6 +11,8 @@ export interface PlaceOrderInput {
   items: Array<{ productId: string; size: string; quantity: number }>;
   coupon_code?: string;
   payment_method: 'razorpay' | 'cod';
+  /** Courier chosen at checkout; the backend checks it is enabled and prices it. */
+  shipping_option_id?: string;
 }
 
 export interface PlaceOrderResult {
