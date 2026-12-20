@@ -8,15 +8,17 @@ import { CheckCircle2, Printer, Truck, MapPin, UserCheck, CreditCard, ShieldChec
 import confetti from 'canvas-confetti';
 import { Order } from '@/types';
 import { getOrderById } from '@/lib/db';
+import { readOrderAccess } from '@/lib/payment';
 import { useAuth } from '@/context/AuthContext';
 
 export default function OrderSuccessPage() {
   const params = useParams();
   const searchParams = useSearchParams();
-  const orderId = params?.orderId as string;
-  const isNewUser = searchParams?.get('is_new_user') === 'true';
+  const orderId = decodeURIComponent((params?.orderId as string) || '');
+  const isWelcome = searchParams?.get('welcome') === '1';
+  const needsLogin = searchParams?.get('login') === '1';
 
-  const { user, isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -32,15 +34,21 @@ export default function OrderSuccessPage() {
     } catch (e) {
       console.warn('Confetti error:', e);
     }
+  }, []);
 
-    async function loadOrder() {
-      if (!orderId) return;
-      const data = await getOrderById(orderId);
+  useEffect(() => {
+    if (!orderId || authLoading) return;
+    let active = true;
+    // Signed-in owner, or the browser that just placed this order.
+    getOrderById(orderId, readOrderAccess(orderId)?.token).then((data) => {
+      if (!active) return;
       setOrder(data);
       setLoading(false);
-    }
-    loadOrder();
-  }, [orderId]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [orderId, authLoading, isAuthenticated]);
 
   if (loading) {
     return (
@@ -55,11 +63,17 @@ export default function OrderSuccessPage() {
       <div style={{ textAlign: 'center', padding: '100px 5vw' }}>
         <h2 style={{ fontSize: '2rem', marginBottom: '16px' }}>Order Not Found</h2>
         <p style={{ color: 'var(--mute)', marginBottom: '24px' }}>
-          We could not find records for order #{orderId}.
+          We could not show order #{orderId}. If it is yours, sign in with the email you used at checkout, or
+          track it with your order ID and email.
         </p>
-        <Link href="/shop" className="btn btn-primary">
-          Return to Collection
-        </Link>
+        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+          <Link href="/account" className="btn btn-primary">
+            Sign in
+          </Link>
+          <Link href="/track-order" className="btn btn-outline">
+            Track an order
+          </Link>
+        </div>
       </div>
     );
   }
@@ -68,7 +82,7 @@ export default function OrderSuccessPage() {
     <div style={{ padding: '40px 5vw 120px' }}>
       <div className="container" style={{ maxWidth: '820px' }}>
         {/* Automatic Account Creation Banner */}
-        {(isNewUser || isAuthenticated) && (
+        {(isWelcome || isAuthenticated || needsLogin) && (
           <div
             style={{
               padding: '18px 24px',
@@ -101,15 +115,23 @@ export default function OrderSuccessPage() {
               </div>
               <div>
                 <strong style={{ color: 'var(--gold-light)', display: 'block', fontSize: '1.02rem' }}>
-                  {isNewUser ? 'Account Automatically Created & Logged In!' : 'Order Linked to Your Keyaar Account'}
+                  {isWelcome
+                    ? 'Your account is ready — you are signed in'
+                    : isAuthenticated
+                    ? 'Order saved to your Keyaar account'
+                    : 'You already have an account with this email'}
                 </strong>
                 <span style={{ color: 'var(--mute)', fontSize: '0.86rem' }}>
-                  Connected to <b>{order.customer_email}</b>. You can track this harvest order and view receipts anytime.
+                  {isAuthenticated ? (
+                    <>Linked to <b>{order.customer_email}</b>. Track this order and view receipts anytime.</>
+                  ) : (
+                    <>Sign in with a one-time code sent to <b>{order.customer_email}</b> to see all your orders.</>
+                  )}
                 </span>
               </div>
             </div>
             <Link href="/account" className="btn btn-outline" style={{ fontSize: '0.85rem', padding: '8px 18px' }}>
-              View My Account & Orders
+              {isAuthenticated ? 'View My Account & Orders' : 'Sign in to my account'}
             </Link>
           </div>
         )}
@@ -224,7 +246,7 @@ export default function OrderSuccessPage() {
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '28px' }}>
-            {order.items.map((item, idx) => (
+            {(order.items || []).map((item, idx) => (
               <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                   <strong style={{ color: 'var(--ivory)', fontSize: '1rem', display: 'block' }}>{item.name}</strong>
@@ -262,7 +284,7 @@ export default function OrderSuccessPage() {
               </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--line)', paddingTop: '12px', fontSize: '1.25rem', fontWeight: 600, color: 'var(--ivory)' }}>
-              <span>Total Paid</span>
+              <span>{order.payment_status === 'paid' ? 'Total Paid' : 'Total Payable'}</span>
               <span style={{ color: 'var(--gold-light)', fontFamily: 'var(--font-serif)' }}>₹{order.total}</span>
             </div>
           </div>

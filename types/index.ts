@@ -26,6 +26,7 @@ export interface Product {
   rating: number;
   review_count: number;
   created_at?: string;
+  updated_at?: string;
 }
 
 export interface CartItem {
@@ -65,8 +66,8 @@ export interface CustomerUser {
   email: string;
   phone: string;
   shipping_address?: ShippingAddress;
-  created_at: string;
-  role?: 'customer' | 'admin';
+  created_at?: string;
+  email_verified?: boolean;
 }
 
 export interface Order {
@@ -87,9 +88,9 @@ export interface Order {
   payment_status: 'pending' | 'paid' | 'failed';
   razorpay_order_id?: string;
   razorpay_payment_id?: string;
-  razorpay_signature?: string;
   order_status: 'Pending' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
   tracking_number?: string;
+  confirmed_at?: string;
   created_at: string;
 }
 
@@ -107,6 +108,8 @@ export interface Review {
 export interface SiteSettings {
   announcement_bar: string;
   free_shipping_threshold: number;
+  shipping_fee: number;
+  tax_rate: number;
   hero_badge: string;
   hero_title: string;
   hero_subtitle: string;
@@ -122,6 +125,7 @@ export interface SiteSettings {
   company_name?: string;
   fssai_license?: string;
   spices_board_reg?: string;
+  cod_enabled?: boolean;
   craft_step_1_title: string;
   craft_step_1_desc: string;
   craft_step_2_title: string;

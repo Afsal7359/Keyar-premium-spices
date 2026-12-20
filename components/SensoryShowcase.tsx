@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight, Sparkles, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { Product } from '@/types';
 
 interface SpiceSlide {
   name: string;
@@ -16,66 +17,36 @@ interface SpiceSlide {
   elevation: string;
 }
 
-const SLIDES: SpiceSlide[] = [
-  {
-    name: 'Green Cardamom',
-    slug: 'green-cardamom',
-    subtitle: 'Queen of the High Ranges',
-    description:
-      'Plump, jade-green pods with tiny black seeds glistening with essential oil. Crack one open between your fingers and the room immediately blossoms with crisp eucalyptus and candied citrus.',
-    notes: ['Citrus Zest', 'Eucalyptus', 'Sweet Flora', 'Camphorous'],
-    image: '/images/spices/cardamom.jpg',
-    origin: 'Idukki Mist Hills',
-    elevation: '1,200m MSL',
-  },
-  {
-    name: 'Tellicherry Black Pepper',
-    slug: 'tellicherry-black-pepper',
-    subtitle: 'King of Malabar Spices',
-    description:
-      'Dense, wrinkled berries with a fierce, clean heat that softens into cedarwood, fresh pine, and citrus earth. Harvested mature on the vine to maximize volatile piperine percentage.',
-    notes: ['Pungent Heat', 'Woody Cedar', 'Pine Resin', 'Bright Citrus'],
-    image: '/images/spices/pepper.jpg',
-    origin: 'Wayanad Rainforest Belt',
-    elevation: '850m MSL',
-  },
-  {
-    name: 'Zanzibar Whole Cloves',
-    slug: 'zanzibar-whole-cloves',
-    subtitle: 'Royal Aromatic Flower Buds',
-    description:
-      'Whole dried buds picked right as they turn crimson before bloom. Intact crowns packed with potent eugenol oils that produce a deep, numbing warmth in curries, tea, and broths.',
-    notes: ['Warm Eugenol', 'Sweet Molasses', 'Smoky Leather', 'Intense Spice'],
-    image: '/images/spices/clove.jpg',
-    origin: 'Kottayam & Spice Isles',
-    elevation: 'Coastal Slopes',
-  },
-  {
-    name: 'Nutmeg Flower (Mace)',
-    slug: 'nutmeg-flower-mace',
-    subtitle: 'The Crimson Golden Lace',
-    description:
-      'The delicate filigree lace wrapping the fresh nutmeg seed. Far softer, more floral, and aristocratic than nutmeg, offering an ethereal amber warmth for gravies, desserts, and biryanis.',
-    notes: ['Floral Warmth', 'Honey Amber', 'Delicate Sweetness', 'Musk'],
-    image: '/images/spices/mace.jpg',
-    origin: 'Chalakudy River Basin',
-    elevation: '350m MSL',
-  },
-];
+/** Builds carousel slides from catalogue products (featured first). */
+function toSlides(products: Product[]): SpiceSlide[] {
+  const ordered = [...products.filter((p) => p.is_featured), ...products.filter((p) => !p.is_featured)];
+  return ordered.slice(0, 6).map((p) => ({
+    name: p.name,
+    slug: p.slug,
+    subtitle: p.grade || p.category || '',
+    description: p.short_description || p.description || '',
+    notes: p.aroma_notes || [],
+    image: p.images?.[0] || p.imageUrl || '/images/spices/cardamom.jpg',
+    origin: p.origin || '',
+    elevation: p.harvest_year || '',
+  }));
+}
 
 const ROTATION_INTERVAL_MS = 3000; // 3 seconds per product
 
-export default function SensoryShowcase() {
+export default function SensoryShowcase({ products }: { products: Product[] }) {
+  const SLIDES = toSlides(products);
   const [activeIdx, setActiveIdx] = useState(0);
 
   // 3-second auto cycle timer that continuously rotates every 3 seconds (even on hover or touch)
   useEffect(() => {
+    if (SLIDES.length < 2) return;
     const timer = setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % SLIDES.length);
     }, ROTATION_INTERVAL_MS);
 
     return () => clearInterval(timer);
-  }, [activeIdx]);
+  }, [activeIdx, SLIDES.length]);
 
   const goToSlide = (idx: number) => {
     setActiveIdx(idx);
@@ -89,7 +60,8 @@ export default function SensoryShowcase() {
     setActiveIdx((prev) => (prev + 1) % SLIDES.length);
   };
 
-  const activeSlide = SLIDES[activeIdx];
+  const activeSlide = SLIDES[activeIdx % Math.max(1, SLIDES.length)];
+  if (!activeSlide) return null;
 
   return (
     <section

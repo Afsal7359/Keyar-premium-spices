@@ -386,7 +386,7 @@ export default function Navbar() {
                 color: 'var(--gold-light)',
               }}
             >
-              <span>{isAuthenticated && user ? `Account (${user.name.split(' ')[0]})` : 'My Account & Orders'}</span>
+              <span>{isAuthenticated && user ? `Account (${(user.name || user.email).split(' ')[0]})` : 'My Account & Orders'}</span>
               <ArrowRight size={18} color="var(--gold)" />
             </Link>
           </div>

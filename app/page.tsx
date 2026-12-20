@@ -7,6 +7,10 @@ import ProductCard from '@/components/ProductCard';
 import SensoryMarquee from '@/components/SensoryMarquee';
 import SensoryShowcase from '@/components/SensoryShowcase';
 
+// Products and CMS text are edited in /admin, so render per request instead of
+// freezing whatever the API returned at build time.
+export const dynamic = 'force-dynamic';
+
 export default async function HomePage() {
   const [products, siteSettings] = await Promise.all([getProducts(), getSiteSettings()]);
   const featuredProducts = products.filter((p) => p.is_featured);
@@ -191,10 +195,10 @@ export default async function HomePage() {
       </section>
 
       {/* SENSORY MARQUEE RIBBON */}
-      <SensoryMarquee />
+      <SensoryMarquee items={products.map((p) => (p.grade ? `${p.name} — ${p.grade}` : p.name))} />
 
       {/* PINNED SENSORY SHOWCASE */}
-      <SensoryShowcase />
+      <SensoryShowcase products={products} />
 
       {/* FEATURED COLLECTION */}
       <section id="collection" style={{ padding: '110px 5vw' }}>

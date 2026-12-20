@@ -13,18 +13,23 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
-import { createOrder } from '@/lib/db';
-import { createPaymentOrder, loadRazorpayScript, verifyPayment, sendOrderConfirmationEmail } from '@/lib/payment';
-import RazorpayModal from '@/components/RazorpayModal';
+import { errorMessage } from '@/lib/api';
+import {
+  placeOrder,
+  verifyRazorpayPayment,
+  loadRazorpayScript,
+  rememberOrderAccess,
+  PlaceOrderResult,
+} from '@/lib/payment';
 
-function generateOrderId(): string {
-  return `KYR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-}
+type RazorpayResponse = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
+type RazorpayInstance = { open: () => void; on: (event: string, cb: (resp: unknown) => void) => void };
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, subtotal, discount, appliedCoupon, shippingFee, tax, grandTotal, clearCart } = useCart();
-  const { user, isAuthenticated, autoLoginAfterOrder } = useAuth();
+  const { items, subtotal, discount, appliedCoupon, shippingFee, tax, grandTotal, clearCart, settings } = useCart();
+  const { user, isAuthenticated, adoptSession } = useAuth();
+  const codEnabled = settings.cod_enabled !== false;
 
   // Form fields
   const [formData, setFormData] = useState({
@@ -43,6 +48,7 @@ export default function CheckoutPage() {
   // Prefill authenticated customer details
   React.useEffect(() => {
     if (user) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFormData((prev) => ({
         ...prev,
         name: prev.name || user.name || '',
@@ -51,7 +57,7 @@ export default function CheckoutPage() {
         street: prev.street || user.shipping_address?.street || '',
         apartment: prev.apartment || user.shipping_address?.apartment || '',
         city: prev.city || user.shipping_address?.city || '',
-        state: prev.state || user.shipping_address?.state || 'Kerala',
+        state: user.shipping_address?.state || prev.state,
         pincode: prev.pincode || user.shipping_address?.pincode || '',
         country: prev.country || user.shipping_address?.country || 'India',
       }));
@@ -59,14 +65,21 @@ export default function CheckoutPage() {
   }, [user]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // Fallback modal state
-  const [isRazorpayModalOpen, setIsRazorpayModalOpen] = useState(false);
-  const [pendingOrderId, setPendingOrderId] = useState<string>('');
+  const [errorMessageText, setErrorMessage] = useState<string | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  // Order is confirmed: sign a first-time shopper in, empty the basket, show the receipt.
+  const finishOrder = async (result: PlaceOrderResult, customerToken?: string | null) => {
+    rememberOrderAccess(result.order.id, result.access_token, result.login_required);
+    if (customerToken) await adoptSession(customerToken);
+    clearCart();
+    const params = new URLSearchParams();
+    if (customerToken) params.set('welcome', '1');
+    if (result.login_required) params.set('login', '1');
+    router.push(`/order-success/${encodeURIComponent(result.order.id)}${params.size ? `?${params}` : ''}`);
   };
 
   const handleProcessOrder = async (e: React.FormEvent) => {
@@ -75,244 +88,88 @@ export default function CheckoutPage() {
       setErrorMessage('Your basket is empty. Please add items before checkout.');
       return;
     }
+    const paymentMethod = codEnabled ? formData.paymentMethod : 'razorpay';
 
     setIsSubmitting(true);
     setErrorMessage(null);
 
-    const generatedOrderId = generateOrderId();
-    setPendingOrderId(generatedOrderId);
-
-    // 1. CASH ON DELIVERY FLOW
-    if (formData.paymentMethod === 'cod') {
-      try {
-        // Auto-create or fetch customer account & auto-login
-        const customer = await autoLoginAfterOrder({
-          name: formData.name,
-          email: formData.email,
-          phone: formData.phone,
-          shipping_address: {
-            street: formData.street,
-            apartment: formData.apartment,
-            city: formData.city,
-            state: formData.state,
-            pincode: formData.pincode,
-            country: formData.country,
-          },
-        });
-
-        const order = await createOrder({
-          id: generatedOrderId,
-          user_id: customer.id,
-          customer_name: formData.name,
-          customer_email: formData.email,
-          customer_phone: formData.phone,
-          shipping_address: {
-            street: formData.street,
-            apartment: formData.apartment,
-            city: formData.city,
-            state: formData.state,
-            pincode: formData.pincode,
-            country: formData.country,
-          },
-          items,
-          subtotal,
-          discount,
-          coupon_code: appliedCoupon?.code,
-          shipping_fee: shippingFee,
-          tax,
-          total: grandTotal,
-          payment_method: 'cod',
-          payment_status: 'pending',
-          order_status: 'Processing',
-        });
-
-        // Trigger transactional confirmation emails (Customer + Admin) via backend
-        sendOrderConfirmationEmail(order).catch((err) => {
-          console.warn('Background email dispatch note:', err);
-        });
-
-        clearCart();
-        router.push(`/order-success/${order.id}?is_new_user=${!isAuthenticated}`);
-      } catch (err) {
-        console.error('Order creation error:', err);
-        setErrorMessage('Failed to place order. Please try again.');
-        setIsSubmitting(false);
-      }
+    let result: PlaceOrderResult;
+    try {
+      // The backend re-prices everything from the database; only ids,
+      // sizes, quantities and the coupon code are sent.
+      result = await placeOrder({
+        customer: { name: formData.name, email: formData.email, phone: formData.phone },
+        shipping_address: {
+          street: formData.street,
+          apartment: formData.apartment,
+          city: formData.city,
+          state: formData.state,
+          pincode: formData.pincode,
+          country: formData.country,
+        },
+        items: items.map((i) => ({ productId: i.productId, size: i.size, quantity: i.quantity })),
+        coupon_code: appliedCoupon?.code,
+        payment_method: paymentMethod,
+      });
+    } catch (err) {
+      setErrorMessage(errorMessage(err, 'Failed to place order. Please try again.'));
+      setIsSubmitting(false);
       return;
     }
 
-    // 2. OFFICIAL RAZORPAY GATEWAY FLOW
-    try {
-      // Step A: Create order via Payment Backend API (with server-side price check)
-      const rzpOrder = await createPaymentOrder({
-        amount: grandTotal,
-        receipt: generatedOrderId,
-        customerName: formData.name,
-        customerEmail: formData.email,
-        customerPhone: formData.phone,
-        items,
-        subtotal,
-      });
+    // 1. CASH ON DELIVERY: already confirmed by the backend.
+    if (paymentMethod === 'cod') {
+      await finishOrder(result, result.customer_token);
+      return;
+    }
 
-      // Step B: Load official Razorpay Checkout SDK
-      const hasSdk = await loadRazorpayScript();
-      const RazorpayConstructor = (
-        window as unknown as {
-          Razorpay?: new (opts: unknown) => {
-            open: () => void;
-            on: (event: string, callback: (resp: unknown) => void) => void;
-          };
-        }
-      ).Razorpay;
+    // 2. RAZORPAY
+    const rzp = result.razorpay;
+    const hasSdk = await loadRazorpayScript();
+    const RazorpayConstructor = (window as unknown as { Razorpay?: new (opts: unknown) => RazorpayInstance }).Razorpay;
+    if (!rzp || !hasSdk || !RazorpayConstructor) {
+      setErrorMessage('Could not load the secure payment window. Please disable ad-blockers for this site or choose Cash on Delivery.');
+      setIsSubmitting(false);
+      return;
+    }
 
-      const activeRazorpayKey =
-        rzpOrder.key ||
-        process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
-        'rzp_test_KeyaarSpices2026';
-
-      if (hasSdk && RazorpayConstructor && activeRazorpayKey) {
-        // Genuine Razorpay Checkout Window (supports UPI, Cards, Netbanking)
-        const options: Record<string, unknown> = {
-          key: activeRazorpayKey,
-          amount: rzpOrder.amount || Math.round(grandTotal * 100),
-          currency: rzpOrder.currency || 'INR',
-          name: 'Keyaar Premium Spices',
-          description: `Single-Origin Harvest Order #${generatedOrderId}`,
-          image: '/images/logo.png',
-          handler: async function (response: {
-            razorpay_payment_id: string;
-            razorpay_order_id?: string;
-            razorpay_signature?: string;
-          }) {
-            await handlePaymentSuccess(
-              response.razorpay_payment_id,
-              response.razorpay_order_id,
-              response.razorpay_signature
-            );
-          },
-          prefill: {
-            name: formData.name,
-            email: formData.email,
-            contact: formData.phone,
-          },
-          notes: {
-            receipt: generatedOrderId,
-            shipping_address: `${formData.street}, ${formData.city}, ${formData.state} - ${formData.pincode}`,
-          },
-          theme: {
-            color: '#d4af37',
-            backdrop_color: 'rgba(7, 19, 11, 0.85)',
-          },
-          modal: {
-            ondismiss: function () {
-              setIsSubmitting(false);
-            },
-          },
-        };
-
-        // Attach server order_id if generated by Razorpay SDK
-        if (
-          rzpOrder.orderId &&
-          !rzpOrder.orderId.includes('mock') &&
-          !rzpOrder.orderId.includes('sandbox') &&
-          !rzpOrder.orderId.startsWith('order_rzp_')
-        ) {
-          options.order_id = rzpOrder.orderId;
-        }
-
-        const rzpInstance = new RazorpayConstructor(options);
-        rzpInstance.on('payment.failed', function (resp: unknown) {
-          const typedResp = resp as { error?: { description?: string } };
-          setErrorMessage(`Payment declined: ${typedResp.error?.description || 'Transaction failed.'}`);
+    const instance = new RazorpayConstructor({
+      key: rzp.key,
+      order_id: rzp.order_id,
+      amount: rzp.amount,
+      currency: rzp.currency,
+      name: 'Keyaar Premium Spices',
+      description: `Order #${result.order.id}`,
+      image: '/images/logo.png',
+      prefill: { name: formData.name, email: formData.email, contact: formData.phone },
+      notes: { order_id: result.order.id },
+      theme: { color: '#d4af37', backdrop_color: 'rgba(7, 19, 11, 0.85)' },
+      handler: async (response: RazorpayResponse) => {
+        setIsSubmitting(true);
+        try {
+          const verified = await verifyRazorpayPayment({
+            order_id: result.order.id,
+            access_token: result.access_token,
+            razorpay_order_id: response.razorpay_order_id,
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_signature: response.razorpay_signature,
+          });
+          await finishOrder({ ...result, order: verified.order }, verified.customer_token);
+        } catch (err) {
+          setErrorMessage(
+            `${errorMessage(err)} Your reference is ${result.order.id} — if money was deducted, our team will confirm it automatically or contact you.`
+          );
           setIsSubmitting(false);
-        });
-
-        rzpInstance.open();
-        setIsSubmitting(false);
-      } else {
-        // Fallback simulator modal if checkout.js was blocked or unavailable
-        setIsRazorpayModalOpen(true);
-        setIsSubmitting(false);
-      }
-    } catch (err) {
-      console.warn('Razorpay checkout error, launching sandbox test modal:', err);
-      setIsRazorpayModalOpen(true);
+        }
+      },
+      modal: { ondismiss: () => setIsSubmitting(false) },
+    });
+    instance.on('payment.failed', (resp: unknown) => {
+      const typed = resp as { error?: { description?: string } };
+      setErrorMessage(`Payment declined: ${typed.error?.description || 'Transaction failed.'} You can try again.`);
       setIsSubmitting(false);
-    }
-  };
-
-  const handlePaymentSuccess = async (paymentId: string, rzpOrderId?: string, rzpSignature?: string) => {
-    setIsRazorpayModalOpen(false);
-    setIsSubmitting(true);
-
-    try {
-      // Auto-create customer account & auto-login if guest
-      const customer = await autoLoginAfterOrder({
-        name: formData.name,
-        email: formData.email,
-        phone: formData.phone,
-        shipping_address: {
-          street: formData.street,
-          apartment: formData.apartment,
-          city: formData.city,
-          state: formData.state,
-          pincode: formData.pincode,
-          country: formData.country,
-        },
-      });
-
-      const orderPayload = {
-        id: pendingOrderId || `KYR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-        user_id: customer.id,
-        customer_name: formData.name,
-        customer_email: formData.email,
-        customer_phone: formData.phone,
-        shipping_address: {
-          street: formData.street,
-          apartment: formData.apartment,
-          city: formData.city,
-          state: formData.state,
-          pincode: formData.pincode,
-          country: formData.country,
-        },
-        items,
-        subtotal,
-        discount,
-        coupon_code: appliedCoupon?.code,
-        shipping_fee: shippingFee,
-        tax,
-        total: grandTotal,
-        payment_method: 'razorpay' as const,
-        payment_status: 'paid' as const,
-        razorpay_order_id: rzpOrderId || 'order_paid',
-        razorpay_payment_id: paymentId,
-        razorpay_signature: rzpSignature,
-        order_status: 'Processing' as const,
-      };
-
-      // Cryptographically verify payment on backend & persist
-      await verifyPayment({
-        razorpay_order_id: rzpOrderId || pendingOrderId,
-        razorpay_payment_id: paymentId,
-        razorpay_signature: rzpSignature,
-        order_data: orderPayload,
-      });
-
-      // Save order in database & localStorage
-      const order = await createOrder(orderPayload);
-
-      // Trigger confirmation emails (Customer + Admin)
-      sendOrderConfirmationEmail(order).catch((err) => {
-        console.warn('Background email dispatch note:', err);
-      });
-
-      clearCart();
-      router.push(`/order-success/${order.id}?is_new_user=${!isAuthenticated}`);
-    } catch (err) {
-      console.error('Error saving order after payment:', err);
-      setErrorMessage('Payment succeeded, but error creating order record. Please contact concierge.');
-      setIsSubmitting(false);
-    }
+    });
+    instance.open();
   };
 
   if (items.length === 0) {
@@ -369,11 +226,11 @@ export default function CheckoutPage() {
               gap: '8px',
             }}
           >
-            <span>⚡ <b>Instant Guest Checkout:</b> An account will be automatically created with your email upon order completion.</span>
+            <span>⚡ <b>Guest checkout:</b> first order with this email? You&apos;ll be signed in automatically. Returning customer? <Link href="/account" style={{ color: 'var(--gold)', textDecoration: 'underline' }}>Sign in</Link> to see all your orders.</span>
           </div>
         )}
 
-        {errorMessage && (
+        {errorMessageText && (
           <div
             style={{
               padding: '14px 18px',
@@ -388,7 +245,7 @@ export default function CheckoutPage() {
             }}
           >
             <AlertCircle size={18} />
-            <span>{errorMessage}</span>
+            <span>{errorMessageText}</span>
           </div>
         )}
 
@@ -583,7 +440,8 @@ export default function CheckoutPage() {
                     </div>
                   </label>
 
-                  {/* Cash on Delivery Option */}
+                  {/* Cash on Delivery Option (toggle in admin → Content) */}
+                  {codEnabled && (
                   <label
                     style={{
                       display: 'flex',
@@ -614,6 +472,7 @@ export default function CheckoutPage() {
                       </span>
                     </div>
                   </label>
+                  )}
                 </div>
               </div>
             </div>
@@ -695,7 +554,7 @@ export default function CheckoutPage() {
               >
                 {isSubmitting ? (
                   <>Initializing Payment...</>
-                ) : formData.paymentMethod === 'razorpay' ? (
+                ) : formData.paymentMethod === 'razorpay' || !codEnabled ? (
                   <>
                     Pay ₹{grandTotal} with Razorpay <ArrowRight size={18} />
                   </>
@@ -774,17 +633,6 @@ export default function CheckoutPage() {
         </form>
       </div>
 
-      {/* Razorpay Sandbox/Test Modal */}
-      <RazorpayModal
-        isOpen={isRazorpayModalOpen}
-        onClose={() => setIsRazorpayModalOpen(false)}
-        onSuccess={handlePaymentSuccess}
-        amount={grandTotal}
-        orderId={pendingOrderId}
-        customerName={formData.name}
-        customerEmail={formData.email}
-        customerPhone={formData.phone}
-      />
     </div>
   );
 }

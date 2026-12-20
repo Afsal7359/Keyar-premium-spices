@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { Mail, Phone, MapPin, Clock, ArrowLeft, Send, CheckCircle2, Sparkles, ShieldCheck } from 'lucide-react';
+import { apiRequest, errorMessage } from '@/lib/api';
+import { useCart } from '@/context/CartContext';
 
 export default function ContactPage() {
   const [formData, setFormData] = useState({
@@ -13,11 +15,23 @@ export default function ContactPage() {
     message: '',
   });
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const { settings } = useCart();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name || !formData.email || !formData.message) return;
-    setIsSubmitted(true);
+    setIsSending(true);
+    setSendError(null);
+    try {
+      await apiRequest('/contact', { method: 'POST', body: formData });
+      setIsSubmitted(true);
+    } catch (err) {
+      setSendError(errorMessage(err, 'Could not send your message. Please email us directly.'));
+    } finally {
+      setIsSending(false);
+    }
   };
 
   return (
@@ -70,9 +84,9 @@ export default function ContactPage() {
                       Plantation Estate & Registered Office
                     </strong>
                     <div style={{ color: 'var(--ivory-muted)', lineHeight: 1.6 }}>
-                      Keyaar Premium Spices<br />
-                      Vandanmedu, Idukki District,<br />
-                      Kerala - 685551, India
+                      {settings.company_name}
+                      <br />
+                      {settings.contact_address}
                     </div>
                   </div>
                 </div>
@@ -86,8 +100,9 @@ export default function ContactPage() {
                       Electronic Mail Inquiries
                     </strong>
                     <div style={{ color: 'var(--ivory-muted)' }}>
-                      Customer Support: <a href="mailto:concierge@keyaarspices.com" style={{ color: 'var(--gold-light)' }}>concierge@keyaarspices.com</a><br />
-                      Orders & Grievance: <a href="mailto:support@keyaarspices.com" style={{ color: 'var(--gold-light)' }}>support@keyaarspices.com</a>
+                      <a href={`mailto:${settings.contact_email}`} style={{ color: 'var(--gold-light)' }}>
+                        {settings.contact_email}
+                      </a>
                     </div>
                   </div>
                 </div>
@@ -101,8 +116,9 @@ export default function ContactPage() {
                       Telephone & WhatsApp Concierge
                     </strong>
                     <div style={{ color: 'var(--ivory-muted)' }}>
-                      Mobile / WhatsApp: +91 98470 12345<br />
-                      Estate Desk: +91 4868 277200
+                      <a href={`tel:${settings.contact_phone.replace(/[^+\d]/g, '')}`} style={{ color: 'var(--ivory-muted)' }}>
+                        {settings.contact_phone}
+                      </a>
                     </div>
                   </div>
                 </div>
@@ -257,7 +273,8 @@ export default function ContactPage() {
                   />
                 </div>
 
-                <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: '6px' }}>
+                {sendError && <div style={{ color: '#ffcdd2', fontSize: '0.88rem' }}>{sendError}</div>}
+                <button type="submit" disabled={isSending} className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: '6px' }}>
                   <Send size={16} /> Transmit Message to Concierge
                 </button>
               </form>

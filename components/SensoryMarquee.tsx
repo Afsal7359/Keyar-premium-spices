@@ -2,16 +2,10 @@
 
 import React from 'react';
 
-const SPICE_ITEMS = [
-  'Single Origin Green Cardamom (8mm+)',
-  'Tellicherry Garbled Extra Bold Pepper',
-  'Zanzibar Headed Flower Cloves',
-  'Sun-Dried Crimson Mace Blades',
-  'Cold-Stone Graded in Idukki',
-  'Hermetically Sealed with Aroma Lock',
-];
 
-export default function SensoryMarquee() {
+export default function SensoryMarquee({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  const SPICE_ITEMS = items;
   return (
     <div
       style={{

@@ -31,7 +31,7 @@ function ShopContent() {
     loadData();
   }, []);
 
-  const categories = ['All', 'Whole Pods', 'Whole Berries', 'Whole Buds', 'Floral & Lace'];
+  const categories = ['All', ...Array.from(new Set(products.map((p) => p.category).filter(Boolean)))];
 
   // Filtering & Sorting
   const filteredProducts = products.filter((product) => {

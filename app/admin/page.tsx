@@ -27,21 +27,8 @@ import {
   X,
 } from 'lucide-react';
 import { Product, Order, Coupon, SizePriceOption, SiteSettings } from '@/types';
-import {
-  getProducts,
-  saveProduct,
-  deleteProduct,
-  getOrders,
-  updateOrderStatus,
-  deleteOrder,
-  getCoupons,
-  saveCoupon,
-  getSiteSettings,
-  saveSiteSettings,
-  DEFAULT_SITE_SETTINGS,
-} from '@/lib/db';
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/aurum/api';
-const ADMIN_TOKEN_KEY = 'aurum_admin_jwt';
+import { adminApi, getSiteSettings, DEFAULT_SITE_SETTINGS } from '@/lib/db';
+import { API_BASE, ApiError, tokens, errorMessage } from '@/lib/api';
 const LOCKOUT_KEY = 'keyaar_admin_lockout_v1';
 
 export default function AdminPage() {
@@ -108,6 +95,8 @@ export default function AdminPage() {
 
   // Cloudinary Upload state
   const [cloudinaryStatus, setCloudinaryStatus] = useState<string | null>(null);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [trackingDraft, setTrackingDraft] = useState('');
 
   // ---------------- COUPON MODAL STATE ----------------
   const [isAddCouponOpen, setIsAddCouponOpen] = useState(false);
@@ -149,8 +138,9 @@ export default function AdminPage() {
   // Check existing JWT session on mount
   useEffect(() => {
     let active = true;
-    const token = typeof window !== 'undefined' ? localStorage.getItem(ADMIN_TOKEN_KEY) : null;
+    const token = tokens.admin();
     if (!token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsAuthChecking(false);
       return;
     }
@@ -162,7 +152,7 @@ export default function AdminPage() {
         if (res.ok) {
           setIsAuthenticated(true);
         } else {
-          localStorage.removeItem(ADMIN_TOKEN_KEY);
+          tokens.setAdmin(null);
           setIsAuthenticated(false);
         }
       })
@@ -199,6 +189,10 @@ export default function AdminPage() {
       });
       const data = await res.json();
 
+      if (res.status === 403 || res.status === 429) {
+        setLoginError(data?.error || 'Sign-in refused.');
+        return;
+      }
       if (!res.ok || !data.token) {
         const newAttempts = loginAttempts + 1;
         setLoginAttempts(newAttempts);
@@ -214,7 +208,7 @@ export default function AdminPage() {
         return;
       }
 
-      localStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+      tokens.setAdmin(data.token);
       setIsAuthenticated(true);
       setLoginAttempts(0);
       showToast('Master Vault Authenticated Successfully');
@@ -226,34 +220,44 @@ export default function AdminPage() {
   };
 
   const handleLogout = async () => {
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
+    tokens.setAdmin(null);
     setIsAuthenticated(false);
     showToast('Secure Session Terminated');
   };
 
   // ---------------- LOAD DATA ----------------
+  // Any admin call that fails with 401 means the session expired.
+  const handleApiError = (err: unknown, fallback: string) => {
+    if (err instanceof ApiError && err.status === 401) {
+      tokens.setAdmin(null);
+      setIsAuthenticated(false);
+      setLoginError('Your session expired. Please sign in again.');
+      return;
+    }
+    showToast(errorMessage(err, fallback));
+  };
+
+  const loadAll = () =>
+    Promise.all([adminApi.getProducts(), adminApi.getOrders(), adminApi.getCoupons(), getSiteSettings()]);
+
   const refreshData = async () => {
     try {
-      const [pList, oList, cList, sSettings] = await Promise.all([
-        getProducts(),
-        getOrders(),
-        getCoupons(),
-        getSiteSettings(),
-      ]);
+      const [pList, oList, cList, sSettings] = await loadAll();
       setProducts(pList);
       setOrders(oList);
       setCoupons(cList);
       setSiteSettings(sSettings);
     } catch (e) {
-      console.error('Failed to load admin data:', e);
+      handleApiError(e, 'Failed to load admin data.');
     }
   };
 
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsLoadingData(true);
-    Promise.all([getProducts(), getOrders(), getCoupons(), getSiteSettings()])
+    loadAll()
       .then(([pList, oList, cList, sSettings]) => {
         if (active) {
           setProducts(pList);
@@ -262,12 +266,14 @@ export default function AdminPage() {
           setSiteSettings(sSettings);
         }
       })
+      .catch((e) => active && handleApiError(e, 'Failed to load admin data.'))
       .finally(() => {
         if (active) setIsLoadingData(false);
       });
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
   // ---------------- CLOUDINARY UPLOAD (SIGNED VIA BACKEND, < 2MB LIMIT) ----------------
@@ -304,24 +310,16 @@ export default function AdminPage() {
       img.src = objectUrl;
     });
 
-    const token = localStorage.getItem(ADMIN_TOKEN_KEY);
-    const res = await fetch(`${API_BASE}/upload`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ image: base64, folder: 'aurum-spices' }),
-    });
-
-    const data = await res.json();
-    if (res.ok && data.url) {
+    try {
+      const url = await adminApi.uploadImage(base64);
       setCloudinaryStatus('Upload Successful!');
-      showToast('Image uploaded to Cloudinary and linked');
-      return data.url as string;
+      showToast('Image uploaded and linked');
+      return url;
+    } catch (err) {
+      setCloudinaryStatus(errorMessage(err, 'Upload failed'));
+      handleApiError(err, 'Upload failed');
+      return null;
     }
-    setCloudinaryStatus(data?.error || 'Upload failed');
-    return null;
   };
 
   const handleCloudinaryUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -385,13 +383,13 @@ export default function AdminPage() {
       slug: product.slug,
       scientific_name: product.scientific_name || '',
       short_description: product.short_description || '',
-      description: product.description,
-      category: product.category,
-      origin: product.origin,
-      grade: product.grade,
-      harvest_year: product.harvest_year,
-      aroma_notes_str: product.aroma_notes.join(', '),
-      imageUrl: product.images?.[0] || (product as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg',
+      description: product.description || '',
+      category: product.category || 'Whole Spices',
+      origin: product.origin || '',
+      grade: product.grade || '',
+      harvest_year: product.harvest_year || '',
+      aroma_notes_str: (product.aroma_notes || []).join(', '),
+      imageUrl: product.images?.[0] || product.imageUrl || '/images/spices/cardamom.jpg',
       is_featured: product.is_featured,
       stock_status: product.stock_status || 'In Stock',
       sizes_prices:
@@ -453,7 +451,6 @@ export default function AdminPage() {
       : productForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
     const productPayload: Partial<Product> = {
-      id: editingProductId || undefined,
       name: productForm.name.trim(),
       slug: generatedSlug,
       scientific_name: productForm.scientific_name.trim(),
@@ -465,41 +462,89 @@ export default function AdminPage() {
       imageUrl: productForm.imageUrl.trim(),
       harvest_year: productForm.harvest_year.trim(),
       aroma_notes: aromaNotes.length > 0 ? aromaNotes : ['Single-Origin', 'Reserve'],
-      sizes_prices: productForm.sizes_prices,
+      sizes_prices: productForm.sizes_prices.map((sp) => ({
+        size: String(sp.size).trim(),
+        price: Number(sp.price),
+        stock: Number(sp.stock),
+      })),
       images: [productForm.imageUrl],
       is_featured: productForm.is_featured,
       stock_status: productForm.stock_status,
-      rating: 5.0,
-      review_count: 8,
     };
 
-    await saveProduct(productPayload);
-    await refreshData();
-    setIsProductModalOpen(false);
-    showToast(editingProductId ? `Updated ${productForm.name}` : `Created ${productForm.name}`);
+    setIsSavingProduct(true);
+    try {
+      if (editingProductId) await adminApi.updateProduct(editingProductId, productPayload);
+      else await adminApi.createProduct(productPayload);
+      await refreshData();
+      setIsProductModalOpen(false);
+      showToast(editingProductId ? `Updated ${productForm.name}` : `Created ${productForm.name}`);
+    } catch (err) {
+      handleApiError(err, 'Could not save the product.');
+    } finally {
+      setIsSavingProduct(false);
+    }
   };
 
   const handleDeleteProduct = async (id: string, name: string) => {
     if (confirm(`Permanently remove "${name}" from Keyaar Catalog?`)) {
-      await deleteProduct(id);
-      await refreshData();
-      showToast(`Deleted ${name}`);
+      try {
+        await adminApi.deleteProduct(id);
+        await refreshData();
+        showToast(`Deleted ${name}`);
+      } catch (err) {
+        handleApiError(err, 'Could not delete the product.');
+      }
     }
   };
 
   // ---------------- ORDER HANDLERS ----------------
-  const handleStatusChange = async (orderId: string, newStatus: Order['order_status']) => {
-    await updateOrderStatus(orderId, newStatus);
-    await refreshData();
-    showToast(`Order status updated to ${newStatus}`);
+  const handleOrderUpdate = async (
+    orderId: string,
+    patch: Partial<Pick<Order, 'order_status' | 'payment_status' | 'tracking_number'>>,
+    message: string
+  ) => {
+    try {
+      const updated = await adminApi.updateOrder(orderId, patch);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      if (selectedOrder?.id === orderId) setSelectedOrder(updated);
+      showToast(message);
+    } catch (err) {
+      handleApiError(err, 'Could not update the order.');
+    }
+  };
+
+  const handleStatusChange = (orderId: string, newStatus: Order['order_status']) =>
+    handleOrderUpdate(orderId, { order_status: newStatus }, `Order status updated to ${newStatus}`);
+
+  const handleResendEmails = async (orderId: string) => {
+    try {
+      await adminApi.resendOrderEmails(orderId);
+      showToast('Confirmation emails sent to the customer and admin');
+    } catch (err) {
+      handleApiError(err, 'Could not send the emails.');
+    }
+  };
+
+  const handleTestEmail = async () => {
+    try {
+      const res = await adminApi.sendTestEmail();
+      showToast(res.message || 'Test email sent');
+    } catch (err) {
+      handleApiError(err, 'Test email failed.');
+    }
   };
 
   const handleDeleteOrder = async (orderId: string) => {
     if (confirm(`Delete Order ${orderId}? This cannot be undone.`)) {
-      await deleteOrder(orderId);
-      await refreshData();
-      if (selectedOrder?.id === orderId) setSelectedOrder(null);
-      showToast(`Order ${orderId} removed`);
+      try {
+        await adminApi.deleteOrder(orderId);
+        await refreshData();
+        if (selectedOrder?.id === orderId) setSelectedOrder(null);
+        showToast(`Order ${orderId} removed`);
+      } catch (err) {
+        handleApiError(err, 'Could not delete the order.');
+      }
     }
   };
 
@@ -508,25 +553,53 @@ export default function AdminPage() {
     e.preventDefault();
     if (!couponForm.code.trim()) return;
 
-    await saveCoupon({
-      code: couponForm.code.trim().toUpperCase(),
-      discount_type: couponForm.discount_type,
-      discount_value: Number(couponForm.discount_value),
-      min_order_value: Number(couponForm.min_order_value),
-      is_active: true,
-    });
+    try {
+      await adminApi.createCoupon({
+        code: couponForm.code.trim().toUpperCase(),
+        discount_type: couponForm.discount_type,
+        discount_value: Number(couponForm.discount_value),
+        min_order_value: Number(couponForm.min_order_value),
+        is_active: true,
+      });
+      await refreshData();
+      setIsAddCouponOpen(false);
+      setCouponForm({ code: '', discount_type: 'percentage', discount_value: 10, min_order_value: 499 });
+      showToast(`Created coupon ${couponForm.code.toUpperCase()}`);
+    } catch (err) {
+      handleApiError(err, 'Could not create the coupon.');
+    }
+  };
 
-    await refreshData();
-    setIsAddCouponOpen(false);
-    setCouponForm({ code: '', discount_type: 'percentage', discount_value: 10, min_order_value: 499 });
-    showToast(`Created coupon ${couponForm.code.toUpperCase()}`);
+  const handleToggleCoupon = async (coupon: Coupon) => {
+    try {
+      await adminApi.updateCoupon(coupon.id, { is_active: !coupon.is_active });
+      await refreshData();
+      showToast(`${coupon.code} ${coupon.is_active ? 'deactivated' : 'activated'}`);
+    } catch (err) {
+      handleApiError(err, 'Could not update the coupon.');
+    }
+  };
+
+  const handleDeleteCoupon = async (coupon: Coupon) => {
+    if (!confirm(`Delete coupon ${coupon.code}?`)) return;
+    try {
+      await adminApi.deleteCoupon(coupon.id);
+      await refreshData();
+      showToast(`Deleted coupon ${coupon.code}`);
+    } catch (err) {
+      handleApiError(err, 'Could not delete the coupon.');
+    }
   };
 
   // ---------------- SITE SETTINGS CMS HANDLER ----------------
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await saveSiteSettings(siteSettings);
-    showToast('Storefront content and settings updated live!');
+    try {
+      setSiteSettings(await adminApi.saveSettings(siteSettings));
+      showToast('Storefront content and settings updated live!');
+    } catch (err) {
+      handleApiError(err, 'Could not save settings.');
+    }
   };
 
   // Calculations for overview
@@ -1328,7 +1401,10 @@ export default function AdminPage() {
                       <td style={{ padding: '16px 20px' }}>
                         <div style={{ fontWeight: 600, color: 'var(--gold-light)' }}>₹{o.total}</div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--mute)' }}>
-                          {o.items.map((it) => `${it.name} (${it.size}) ×${it.quantity}`).join(', ')}
+                          {(o.items || []).map((it) => `${it.name} (${it.size}) ×${it.quantity}`).join(', ')}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: o.payment_status === 'paid' ? '#4ade80' : 'var(--gold-light)' }}>
+                          {(o.payment_method || '').toUpperCase()} • {o.payment_status}
                         </div>
                       </td>
 
@@ -1358,7 +1434,10 @@ export default function AdminPage() {
                       <td style={{ padding: '16px 20px', textAlign: 'right' }}>
                         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                           <button
-                            onClick={() => setSelectedOrder(o)}
+                            onClick={() => {
+                              setSelectedOrder(o);
+                              setTrackingDraft(o.tracking_number || '');
+                            }}
                             className="btn btn-outline btn-sm"
                             style={{ fontSize: '0.75rem', padding: '4px 10px' }}
                           >
@@ -1420,6 +1499,32 @@ export default function AdminPage() {
                       type="number"
                       value={siteSettings.free_shipping_threshold}
                       onChange={(e) => setSiteSettings({ ...siteSettings, free_shipping_threshold: Number(e.target.value) })}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      Shipping Fee below threshold (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={siteSettings.shipping_fee}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, shipping_fee: Number(e.target.value) })}
+                      className="input-field"
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                      GST / Tax rate (%)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      step="0.1"
+                      value={siteSettings.tax_rate}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, tax_rate: Number(e.target.value) })}
                       className="input-field"
                     />
                   </div>
@@ -1593,6 +1698,18 @@ export default function AdminPage() {
                       className="input-field"
                     />
                   </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', paddingTop: '22px' }}>
+                    <input
+                      id="cod-toggle"
+                      type="checkbox"
+                      checked={siteSettings.cod_enabled !== false}
+                      onChange={(e) => setSiteSettings({ ...siteSettings, cod_enabled: e.target.checked })}
+                      style={{ width: '18px', height: '18px', accentColor: 'var(--gold)' }}
+                    />
+                    <label htmlFor="cod-toggle" style={{ fontSize: '0.88rem', color: 'var(--ivory)', cursor: 'pointer' }}>
+                      Enable Cash on Delivery (COD)
+                    </label>
+                  </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
                       Customer Concierge Email
@@ -1631,6 +1748,14 @@ export default function AdminPage() {
 
               {/* Submit Button */}
               <div style={{ paddingTop: '16px' }}>
+                <button
+                  type="button"
+                  onClick={handleTestEmail}
+                  className="btn btn-outline"
+                  style={{ width: '100%', marginBottom: '12px' }}
+                >
+                  Send test email to the admin notification address
+                </button>
                 <button type="submit" className="btn btn-primary btn-lg" style={{ width: '100%' }}>
                   <Save size={18} /> Publish Content Changes Live
                 </button>
@@ -1691,7 +1816,20 @@ export default function AdminPage() {
                   </div>
 
                   <div style={{ fontSize: '0.82rem', color: 'var(--mute)' }}>
-                    Min Order Requirement: ₹{c.min_order_value}
+                    Min Order Requirement: ₹{c.min_order_value} • Used {c.usage_count || 0}×
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>
+                    <button onClick={() => handleToggleCoupon(c)} className="btn btn-outline btn-sm" style={{ fontSize: '0.75rem', padding: '4px 10px' }}>
+                      {c.is_active ? 'Deactivate' : 'Activate'}
+                    </button>
+                    <button
+                      onClick={() => handleDeleteCoupon(c)}
+                      className="btn-icon"
+                      style={{ width: '32px', height: '32px', color: '#fca5a5' }}
+                      title="Delete coupon"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -2081,8 +2219,8 @@ export default function AdminPage() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  <Check size={16} /> {editingProductId ? 'Save Changes' : 'Publish to Catalog'}
+                <button type="submit" className="btn btn-primary" disabled={isSavingProduct}>
+                  <Check size={16} /> {isSavingProduct ? 'Saving...' : editingProductId ? 'Save Changes' : 'Publish to Catalog'}
                 </button>
               </div>
             </form>
@@ -2150,7 +2288,7 @@ export default function AdminPage() {
 
               <div style={{ borderTop: '1px solid var(--line)', paddingTop: '12px' }}>
                 <div style={{ color: 'var(--gold-light)', fontWeight: 600, marginBottom: '8px' }}>Purchased Items:</div>
-                {selectedOrder.items.map((item, idx) => (
+                {(selectedOrder.items || []).map((item, idx) => (
                   <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
                     <span>{item.name} ({item.size}) × {item.quantity}</span>
                     <span style={{ color: 'var(--ivory)' }}>₹{item.price * item.quantity}</span>
@@ -2159,7 +2297,7 @@ export default function AdminPage() {
               </div>
 
               <div style={{ borderTop: '1px solid var(--line)', paddingTop: '12px', display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
-                <span>Total Amount Paid:</span>
+                <span>Order Total ({selectedOrder.payment_status}):</span>
                 <span style={{ color: 'var(--gold)', fontSize: '1.1rem' }}>₹{selectedOrder.total}</span>
               </div>
 
@@ -2182,6 +2320,42 @@ export default function AdminPage() {
                   <option value="Delivered">Delivered (Completed)</option>
                   <option value="Cancelled">Cancelled</option>
                 </select>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--line)', paddingTop: '12px' }}>
+                <div style={{ color: 'var(--gold-light)', fontWeight: 600, marginBottom: '6px' }}>Courier tracking / AWB:</div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    type="text"
+                    value={trackingDraft}
+                    onChange={(e) => setTrackingDraft(e.target.value)}
+                    placeholder="e.g. AWB 1234567890"
+                    className="input-field"
+                    style={{ fontSize: '0.9rem' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => handleOrderUpdate(selectedOrder.id, { tracking_number: trackingDraft }, 'Tracking number saved')}
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--line)', paddingTop: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {selectedOrder.payment_method === 'cod' && selectedOrder.payment_status !== 'paid' && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => handleOrderUpdate(selectedOrder.id, { payment_status: 'paid' }, 'Marked COD payment as collected')}
+                  >
+                    Mark COD as paid
+                  </button>
+                )}
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => handleResendEmails(selectedOrder.id)}>
+                  Resend confirmation emails
+                </button>
               </div>
             </div>
           </div>

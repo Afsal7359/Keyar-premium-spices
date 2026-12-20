@@ -123,8 +123,14 @@ export default function ProductCard({ product }: ProductCardProps) {
           <div style={{ display: 'flex', color: 'var(--gold)' }}>
             <Star size={13} fill="var(--gold)" />
           </div>
-          <span style={{ fontWeight: 600, color: 'var(--ivory)' }}>{product.rating}</span>
-          <span style={{ color: 'var(--mute)' }}>({product.review_count} reviews)</span>
+          {product.review_count > 0 ? (
+            <>
+              <span style={{ fontWeight: 600, color: 'var(--ivory)' }}>{product.rating}</span>
+              <span style={{ color: 'var(--mute)' }}>({product.review_count})</span>
+            </>
+          ) : (
+            <span style={{ color: 'var(--mute)' }}>New</span>
+          )}
         </div>
 
         {/* Title */}

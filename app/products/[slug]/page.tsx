@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { Product, Review } from '@/types';
 import { getProductBySlug, getProducts, getReviews, addReview } from '@/lib/db';
+import { errorMessage } from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import ProductCard from '@/components/ProductCard';
 
@@ -37,12 +39,14 @@ export default function ProductDetailPage() {
   const [isAdded, setIsAdded] = useState(false);
 
   // Review form state
-  const [reviewName, setReviewName] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [isPostingReview, setIsPostingReview] = useState(false);
+  const { user, isAuthenticated } = useAuth();
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
-  const { addItem, wishlist, toggleWishlist } = useCart();
+  const { addItem, wishlist, toggleWishlist, settings } = useCart();
 
   useEffect(() => {
     async function loadProductData() {
@@ -51,7 +55,7 @@ export default function ProductDetailPage() {
       const data = await getProductBySlug(slug);
       if (data) {
         setProduct(data);
-        setSelectedImage(data.images?.[0] || (data as unknown as { imageUrl?: string }).imageUrl || '/images/spices/cardamom.jpg');
+        setSelectedImage(data.images?.[0] || data.imageUrl || '/images/spices/cardamom.jpg');
         setSelectedSize(data.sizes_prices?.[1]?.size || data.sizes_prices?.[0]?.size || '100g');
 
         // Fetch related products
@@ -106,17 +110,21 @@ export default function ProductDetailPage() {
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewName.trim() || !reviewComment.trim()) return;
-
-    const newRev = await addReview({
-      product_slug: product.slug,
-      author_name: reviewName,
-      rating: reviewRating,
-      comment: reviewComment,
-    });
-
-    setReviews([newRev, ...reviews]);
-    setReviewName('');
+    if (!reviewComment.trim()) return;
+    setReviewError(null);
+    setIsPostingReview(true);
+    try {
+      const newRev = await addReview({ product_slug: product.slug, rating: reviewRating, comment: reviewComment });
+      // One review per customer per product: replace an earlier one.
+      setReviews([newRev, ...reviews.filter((r) => r.id !== newRev.id)]);
+      const fresh = await getProductBySlug(product.slug);
+      if (fresh) setProduct(fresh);
+    } catch (err) {
+      setReviewError(errorMessage(err, 'Could not publish your review.'));
+      return;
+    } finally {
+      setIsPostingReview(false);
+    }
     setReviewComment('');
     setReviewSubmitted(true);
     setTimeout(() => setReviewSubmitted(false), 3000);
@@ -258,8 +266,16 @@ export default function ProductDetailPage() {
                   />
                 ))}
               </div>
-              <span style={{ fontWeight: 600, color: 'var(--ivory)' }}>{product.rating}</span>
-              <span style={{ color: 'var(--mute)' }}>({reviews.length} verified reviews)</span>
+              {product.review_count > 0 ? (
+                <>
+                  <span style={{ fontWeight: 600, color: 'var(--ivory)' }}>{product.rating}</span>
+                  <span style={{ color: 'var(--mute)' }}>
+                    ({product.review_count} review{product.review_count === 1 ? '' : 's'})
+                  </span>
+                </>
+              ) : (
+                <span style={{ color: 'var(--mute)' }}>No reviews yet</span>
+              )}
             </div>
 
             {/* Dynamic Price Display */}
@@ -443,7 +459,7 @@ export default function ProductDetailPage() {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Truck size={16} color="var(--gold)" />
-                <span>Free shipping on ₹999+</span>
+                <span>Free shipping on ₹{settings.free_shipping_threshold}+</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <ShieldCheck size={16} color="var(--gold)" />
@@ -512,9 +528,11 @@ export default function ProductDetailPage() {
                         <strong style={{ fontSize: '0.85rem', color: 'var(--gold-light)' }}>
                           {rev.author_name}
                         </strong>
-                        <span className="badge badge-moss" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
-                          Verified Purchase
-                        </span>
+                        {rev.verified && (
+                          <span className="badge badge-moss" style={{ fontSize: '0.68rem', padding: '1px 6px' }}>
+                            Verified Purchase
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))
@@ -539,7 +557,14 @@ export default function ProductDetailPage() {
                 How did this spice elevate your dish or tea?
               </p>
 
-              {reviewSubmitted ? (
+              {!isAuthenticated ? (
+                <div style={{ fontSize: '0.9rem', color: 'var(--mute)', lineHeight: 1.6 }}>
+                  <Link href="/account" style={{ color: 'var(--gold)', textDecoration: 'underline' }}>
+                    Sign in
+                  </Link>{' '}
+                  to share a review. Reviews from customers who bought this spice are marked as verified purchases.
+                </div>
+              ) : reviewSubmitted ? (
                 <div
                   style={{
                     padding: '16px',
@@ -556,18 +581,8 @@ export default function ProductDetailPage() {
                 </div>
               ) : (
                 <form onSubmit={handleSubmitReview} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div>
-                    <label style={{ fontSize: '0.82rem', color: 'var(--mute)', display: 'block', marginBottom: '6px' }}>
-                      Your Name / Title
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Chef Anita or Home Cook"
-                      value={reviewName}
-                      onChange={(e) => setReviewName(e.target.value)}
-                      className="input-field"
-                    />
+                  <div style={{ fontSize: '0.85rem', color: 'var(--mute)' }}>
+                    Posting as <b style={{ color: 'var(--gold-light)' }}>{user?.name || user?.email}</b>
                   </div>
 
                   <div>
@@ -608,8 +623,9 @@ export default function ProductDetailPage() {
                     />
                   </div>
 
-                  <button type="submit" className="btn btn-primary" style={{ width: '100%', padding: '12px' }}>
-                    Publish Review
+                  {reviewError && <div style={{ color: '#ffcdd2', fontSize: '0.85rem' }}>{reviewError}</div>}
+                  <button type="submit" disabled={isPostingReview} className="btn btn-primary" style={{ width: '100%', padding: '12px' }}>
+                    {isPostingReview ? 'Publishing...' : 'Publish Review'}
                   </button>
                 </form>
               )}

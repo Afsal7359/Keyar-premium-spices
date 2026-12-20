@@ -1,8 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useSyncExternalStore } from 'react';
-import { CartItem, Product, Coupon } from '@/types';
-import { validateCoupon } from '@/lib/db';
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { CartItem, Product, Coupon, SiteSettings } from '@/types';
+import { validateCoupon, getSiteSettings, getProducts, DEFAULT_SITE_SETTINGS } from '@/lib/db';
 
 interface CartContextType {
   items: CartItem[];
@@ -27,6 +27,7 @@ interface CartContextType {
   wishlist: string[];
   toggleWishlist: (productId: string) => void;
   isInWishlist: (productId: string) => boolean;
+  settings: SiteSettings;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -40,12 +41,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [wishlist, setWishlist] = useState<string[]>([]);
-  const isMounted = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
-
+  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [hasLoadedStorage, setHasLoadedStorage] = useState(false);
   // Load from local storage
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -61,23 +58,47 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         console.warn('Error loading cart state from localStorage:', e);
       }
+      setHasLoadedStorage(true);
     }, 0);
 
+    getSiteSettings().then(setSettings);
     return () => clearTimeout(timer);
   }, []);
 
+  // Refresh saved basket lines against the live catalogue: current prices and
+  // names, and drop products or pack sizes that no longer exist. The server
+  // prices the order anyway; this keeps what the shopper sees honest.
+  useEffect(() => {
+    if (!hasLoadedStorage) return;
+    let active = true;
+    getProducts().then((products) => {
+      if (!active || products.length === 0) return;
+      setItems((prev) =>
+        prev.flatMap((item) => {
+          const product = products.find((p) => p.id === item.productId);
+          const option = product?.sizes_prices?.find((s) => s.size === item.size);
+          if (!product || !option) return [];
+          return [{ ...item, name: product.name, slug: product.slug, price: option.price }];
+        })
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [hasLoadedStorage]);
+
   // Save to local storage
   useEffect(() => {
-    if (!isMounted) return;
+    if (!hasLoadedStorage) return; // never overwrite saved state before it was read
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
     } catch (e) {
       console.warn('Error saving cart to localStorage:', e);
     }
-  }, [items, isMounted]);
+  }, [items, hasLoadedStorage]);
 
   useEffect(() => {
-    if (!isMounted) return;
+    if (!hasLoadedStorage) return; // never overwrite saved state before it was read
     try {
       if (appliedCoupon) {
         localStorage.setItem(COUPON_STORAGE_KEY, JSON.stringify(appliedCoupon));
@@ -87,16 +108,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       console.warn('Error saving coupon to localStorage:', e);
     }
-  }, [appliedCoupon, isMounted]);
+  }, [appliedCoupon, hasLoadedStorage]);
 
   useEffect(() => {
-    if (!isMounted) return;
+    if (!hasLoadedStorage) return; // never overwrite saved state before it was read
     try {
       localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlist));
     } catch (e) {
       console.warn('Error saving wishlist to localStorage:', e);
     }
-  }, [wishlist, isMounted]);
+  }, [wishlist, hasLoadedStorage]);
 
   const addItem = (product: Product, size: string, quantity = 1) => {
     const sizeOption = (product.sizes_prices || []).find((s) => s.size === size) || product.sizes_prices?.[0];
@@ -157,9 +178,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  const freeShippingThreshold = 999;
+  // Same rules the backend applies when it prices the order (settings in the DB).
+  const freeShippingThreshold = Number(settings.free_shipping_threshold) || 0;
   const freeShippingRemaining = Math.max(0, freeShippingThreshold - subtotal);
-  const shippingFee = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : 99;
+  const shippingFee = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : Number(settings.shipping_fee) || 0;
 
   let discount = 0;
   if (appliedCoupon && subtotal > 0) {
@@ -173,7 +195,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }
 
   const taxableAmount = Math.max(0, subtotal - discount);
-  const tax = Math.round(taxableAmount * 0.05 * 100) / 100; // 5% GST
+  const tax = Math.round(((taxableAmount * (Number(settings.tax_rate) || 0)) / 100) * 100) / 100;
   const grandTotal = Math.round((taxableAmount + tax + shippingFee) * 100) / 100;
 
   const applyCoupon = async (code: string) => {
@@ -226,6 +248,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         wishlist,
         toggleWishlist,
         isInWishlist,
+        settings,
       }}
     >
       {children}

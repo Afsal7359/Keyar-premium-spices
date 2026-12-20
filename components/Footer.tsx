@@ -4,14 +4,16 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ShieldCheck, Truck, Award, Sparkles, Lock, MapPin, Mail, Phone, RotateCcw } from 'lucide-react';
-import { getSiteSettings, DEFAULT_SITE_SETTINGS } from '@/lib/db';
-import { SiteSettings } from '@/types';
+import { getSiteSettings, getProducts, DEFAULT_SITE_SETTINGS } from '@/lib/db';
+import { SiteSettings, Product } from '@/types';
 
 export default function Footer() {
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [products, setProducts] = useState<Product[]>([]);
 
   useEffect(() => {
     getSiteSettings().then((s) => setSettings(s)).catch(() => {});
+    getProducts().then(setProducts);
   }, []);
   return (
     <footer
@@ -70,14 +72,14 @@ export default function Footer() {
             }}
           >
             <strong style={{ color: 'var(--gold)', display: 'block' }}>
-              {settings.company_name || 'Keyaar Plantations & Spices LLP'}
+              {settings.company_name}
             </strong>
             <span style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', marginTop: '4px' }}>
               <MapPin size={13} style={{ flexShrink: 0, marginTop: '3px', color: 'var(--gold)' }} />
               <span>{settings.contact_address}</span>
             </span>
             <span style={{ display: 'block', marginTop: '4px', fontSize: '0.78rem', opacity: 0.85 }}>
-              FSSAI Lic: {settings.fssai_license || '11323999000124'} | Spices Board Reg: {settings.spices_board_reg || 'CS/K1290/2024'}
+              FSSAI Lic: {settings.fssai_license} | Spices Board Reg: {settings.spices_board_reg}
             </span>
           </div>
 
@@ -105,26 +107,13 @@ export default function Footer() {
             Spice Vault
           </h4>
           <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <li>
-              <Link href="/products/green-cardamom" style={{ transition: 'color 0.2s' }}>
-                Green Cardamom (8mm+ Bold)
-              </Link>
-            </li>
-            <li>
-              <Link href="/products/tellicherry-black-pepper" style={{ transition: 'color 0.2s' }}>
-                Tellicherry Black Pepper (TGSEB)
-              </Link>
-            </li>
-            <li>
-              <Link href="/products/zanzibar-whole-cloves" style={{ transition: 'color 0.2s' }}>
-                Zanzibar Whole Cloves
-              </Link>
-            </li>
-            <li>
-              <Link href="/products/nutmeg-flower-mace" style={{ transition: 'color 0.2s' }}>
-                Nutmeg Flower (Golden Mace)
-              </Link>
-            </li>
+            {products.slice(0, 5).map((p) => (
+              <li key={p.id}>
+                <Link href={`/products/${p.slug}`} style={{ transition: 'color 0.2s' }}>
+                  {p.name}
+                </Link>
+              </li>
+            ))}
             <li>
               <Link href="/shop" style={{ color: 'var(--gold-light)' }}>
                 View All Spices →
@@ -177,10 +166,10 @@ export default function Footer() {
             </li>
             <li>
               <a
-                href="tel:+919847012345"
+                href={`tel:${settings.contact_phone.replace(/[^+\d]/g, '')}`}
                 style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--ivory-muted)' }}
               >
-                <Phone size={14} color="var(--gold)" /> +91 98470 12345
+                <Phone size={14} color="var(--gold)" /> {settings.contact_phone}
               </a>
             </li>
           </ul>
@@ -239,7 +228,7 @@ export default function Footer() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
               <Truck size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span style={{ fontSize: '0.86rem' }}>Free insured priority air shipping across India on orders above ₹999.</span>
+              <span style={{ fontSize: '0.86rem' }}>Free insured priority air shipping across India on orders above ₹{settings.free_shipping_threshold}.</span>
             </div>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
               <Lock size={17} color="var(--gold)" style={{ flexShrink: 0, marginTop: '2px' }} />

@@ -1,25 +1,43 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
-import { getOrderById } from '@/lib/db';
+import { trackOrder } from '@/lib/db';
+import { useAuth } from '@/context/AuthContext';
 import { Order } from '@/types';
 
-export default function TrackOrderPage() {
-  const [orderQuery, setOrderQuery] = useState('');
-  const [order, setOrder] = useState<Order | null>(null);
+type TrackedOrder = Awaited<ReturnType<typeof trackOrder>>;
+
+function TrackOrderContent() {
+  const searchParams = useSearchParams();
+  const { user } = useAuth();
+  const [orderQuery, setOrderQuery] = useState(searchParams?.get('orderId') || '');
+  const [emailQuery, setEmailQuery] = useState('');
+  const [order, setOrder] = useState<TrackedOrder | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [notFoundMessage, setNotFoundMessage] = useState('');
+
+  // Signed-in customers don't need to type their email.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (user?.email) setEmailQuery((prev) => prev || user.email);
+  }, [user]);
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orderQuery.trim()) return;
+    if (!orderQuery.trim() || !emailQuery.trim()) return;
     setLoading(true);
     setHasSearched(true);
-    const cleanId = orderQuery.trim().toUpperCase();
-    const result = await getOrderById(cleanId);
-    setOrder(result);
-    setLoading(false);
+    try {
+      setOrder(await trackOrder(orderQuery.trim().toUpperCase(), emailQuery.trim()));
+    } catch (err) {
+      setOrder(null);
+      setNotFoundMessage(err instanceof Error ? err.message : 'No order found.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const getStepProgress = (status: Order['order_status']) => {
@@ -51,30 +69,34 @@ export default function TrackOrderPage() {
             Track Your <em>Spice Order</em>
           </h1>
           <p style={{ color: 'var(--mute)', fontSize: '1rem', lineHeight: 1.6 }}>
-            Enter your Keyaar Order ID (e.g. KYR-2026-1042) to inspect real-time grading, sealing, and courier dispatch milestones.
+            Enter your Keyaar Order ID (from your confirmation email) and the email you ordered with.
           </p>
         </div>
 
         {/* Search Bar */}
-        <form onSubmit={handleSearch} style={{ display: 'flex', gap: '10px', marginBottom: '40px' }}>
+        <form onSubmit={handleSearch} style={{ display: 'flex', gap: '10px', marginBottom: '40px', flexWrap: 'wrap' }}>
           <input
             type="text"
             required
-            placeholder="Enter Order ID (e.g. KYR-2026-1042)"
+            placeholder="Order ID (e.g. KYR-2026-AB12CD34)"
             value={orderQuery}
             onChange={(e) => setOrderQuery(e.target.value)}
             className="input-field"
-            style={{ height: '52px', fontSize: '1rem' }}
+            style={{ height: '52px', fontSize: '1rem', flex: '1 1 240px' }}
           />
-          <button type="submit" disabled={loading} className="btn btn-primary" style={{ padding: '0 28px' }}>
+          <input
+            type="email"
+            required
+            placeholder="Email used at checkout"
+            value={emailQuery}
+            onChange={(e) => setEmailQuery(e.target.value)}
+            className="input-field"
+            style={{ height: '52px', fontSize: '1rem', flex: '1 1 220px' }}
+          />
+          <button type="submit" disabled={loading} className="btn btn-primary" style={{ padding: '0 28px', height: '52px' }}>
             {loading ? 'Locating...' : 'Track'}
           </button>
         </form>
-
-        {/* Quick Sample IDs hint */}
-        <div style={{ textAlign: 'center', marginBottom: '40px', fontSize: '0.82rem', color: 'var(--mute)' }}>
-          Sample Test Orders: <button onClick={() => setOrderQuery('KYR-2026-1042')} style={{ color: 'var(--gold)', textDecoration: 'underline' }}>KYR-2026-1042</button> or <button onClick={() => setOrderQuery('KYR-2026-1089')} style={{ color: 'var(--gold)', textDecoration: 'underline' }}>KYR-2026-1089</button>
-        </div>
 
         {/* Results */}
         {hasSearched && !loading && (
@@ -170,15 +192,14 @@ export default function TrackOrderPage() {
                 {/* Order Summary Breakdown */}
                 <div style={{ borderTop: '1px solid var(--line)', paddingTop: '20px' }}>
                   <h4 style={{ fontSize: '1.05rem', marginBottom: '14px', color: 'var(--ivory)' }}>
-                    Consignment Items ({order.items.length})
+                    Consignment Items ({order.items?.length || 0})
                   </h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-                    {order.items.map((it, i) => (
+                    {(order.items || []).map((it, i) => (
                       <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
                         <span>
                           {it.name} <span style={{ color: 'var(--mute)' }}>({it.size} × {it.quantity})</span>
                         </span>
-                        <span style={{ color: 'var(--gold-light)', fontWeight: 600 }}>₹{it.price * it.quantity}</span>
                       </div>
                     ))}
                   </div>
@@ -200,9 +221,9 @@ export default function TrackOrderPage() {
                 }}
               >
                 <AlertCircle size={32} color="#ef5350" style={{ margin: '0 auto 12px' }} />
-                <h3 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>No order found with ID &quot;{orderQuery}&quot;</h3>
+                <h3 style={{ fontSize: '1.3rem', marginBottom: '8px' }}>{notFoundMessage || 'No order found'}</h3>
                 <p style={{ color: 'var(--mute)', fontSize: '0.9rem' }}>
-                  Please check the spelling or format of your Order ID.
+                  Check the order ID in your confirmation email and use the same email address you ordered with.
                 </p>
               </div>
             )}
@@ -210,5 +231,13 @@ export default function TrackOrderPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function TrackOrderPage() {
+  return (
+    <Suspense fallback={<div style={{ padding: '120px 5vw', textAlign: 'center', color: 'var(--mute)' }}>Loading tracker...</div>}>
+      <TrackOrderContent />
+    </Suspense>
   );
 }
