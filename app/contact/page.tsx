@@ -88,6 +88,16 @@ export default function ContactPage() {
                       <br />
                       {settings.contact_address}
                     </div>
+                    {settings.contact_map_url && (
+                      <a
+                        href={settings.contact_map_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ display: 'inline-block', marginTop: '6px', color: 'var(--gold-light)', textDecoration: 'underline', fontSize: '0.9rem' }}
+                      >
+                        Open location in Google Maps
+                      </a>
+                    )}
                   </div>
                 </div>
 
@@ -155,7 +165,7 @@ export default function ContactPage() {
               <ShieldCheck size={28} color="#c9dba9" style={{ flexShrink: 0 }} />
               <div style={{ fontSize: '0.86rem', color: '#d0dfb6', lineHeight: 1.5 }}>
                 <strong>Certified Food Safety Standards</strong>
-                <div>FSSAI Registration & Spices Board India Compliant Sourcing.</div>
+                <div>{settings.fssai_license ? `FSSAI Lic. No: ${settings.fssai_license}` : 'FSSAI registered food business.'}</div>
               </div>
             </div>
           </div>
@@ -236,7 +246,7 @@ export default function ContactPage() {
                       type="tel"
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="+91 98470 00000"
+                      placeholder="+91 98765 43210"
                       className="input-field"
                     />
                   </div>

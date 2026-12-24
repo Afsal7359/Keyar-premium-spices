@@ -136,6 +136,8 @@ export interface SiteSettings {
   contact_email: string;
   contact_phone: string;
   contact_address: string;
+  /** Google Maps link to the shop/office. */
+  contact_map_url?: string;
   company_name?: string;
   fssai_license?: string;
   spices_board_reg?: string;

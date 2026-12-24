@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { getSiteSettings } from '@/lib/db';
 import { Shield, Lock, ArrowLeft, Mail, Phone, MapPin } from 'lucide-react';
 
 export const metadata = {
@@ -7,7 +8,9 @@ export const metadata = {
   description: 'Privacy Policy and data protection practices for Keyaar Premium Spices in compliance with Indian Information Technology regulations.',
 };
 
-export default function PrivacyPolicyPage() {
+export default async function PrivacyPolicyPage() {
+  // Contact details come from Admin → Website Content (same as the footer).
+  const s = await getSiteSettings();
   const lastUpdated = 'October 28, 2026';
 
   return (
@@ -64,7 +67,7 @@ export default function PrivacyPolicyPage() {
               1. Introduction & Overview
             </h2>
             <p>
-              Welcome to <strong>Keyaar Premium Spices</strong> (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;). We are committed to protecting your privacy and ensuring your personal information is handled in a safe, transparent, and responsible manner. This Privacy Policy outlines how we collect, use, process, and safeguard your data when you visit our website (<Link href="/" style={{ color: 'var(--gold)' }}>keyaarspices.com</Link>) or purchase our single-origin whole spices.
+              Welcome to <strong>Keyaar Premium Spices</strong> (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;us&rdquo;). We are committed to protecting your privacy and ensuring your personal information is handled in a safe, transparent, and responsible manner. This Privacy Policy outlines how we collect, use, process, and safeguard your data when you visit our website (<Link href="/" style={{ color: 'var(--gold)' }}>keyaarpremiumspices.com</Link>) or purchase our single-origin whole spices.
             </p>
             <p style={{ marginTop: '10px' }}>
               By accessing or using our services, you consent to the practices described in this Privacy Policy in accordance with the Information Technology Act, 2000 (India) and the Digital Personal Data Protection Act.
@@ -149,15 +152,15 @@ export default function PrivacyPolicyPage() {
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '4px 0' }}>
                 <MapPin size={16} color="var(--gold)" />
-                <span>Keyaar Plantations, Vandanmedu, Idukki District, Kerala - 685551, India</span>
+                <span>{s.company_name}, {s.contact_address}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '4px 0' }}>
                 <Mail size={16} color="var(--gold)" />
-                <span>concierge@keyaarspices.com / support@keyaarspices.com</span>
+                <span>{s.contact_email}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '4px 0' }}>
                 <Phone size={16} color="var(--gold)" />
-                <span>+91 98470 12345 (Mon–Sat, 9:00 AM – 6:00 PM IST)</span>
+                <span>{s.contact_phone} (Mon–Sat, 9:00 AM – 6:00 PM IST)</span>
               </div>
             </div>
           </section>

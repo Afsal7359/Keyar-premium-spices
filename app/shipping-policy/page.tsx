@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { getSiteSettings } from '@/lib/db';
 import { Truck, ArrowLeft, Clock, PackageCheck } from 'lucide-react';
 
 export const metadata = {
@@ -7,7 +8,9 @@ export const metadata = {
   description: 'Shipping timelines, courier partners, domestic delivery charges, and packaging standards for Keyaar Premium Spices.',
 };
 
-export default function ShippingPolicyPage() {
+export default async function ShippingPolicyPage() {
+  // Contact details come from Admin → Website Content (same as the footer).
+  const s = await getSiteSettings();
   const lastUpdated = 'October 28, 2026';
 
   return (
@@ -98,7 +101,7 @@ export default function ShippingPolicyPage() {
               1. Shipping Coverage & Domestic Regions
             </h2>
             <p>
-              Keyaar Premium Spices ships to all serviceable residential, commercial, and rural pin codes across India, covering all 28 States and 8 Union Territories. Dispatches originate directly from our estate packing house in <strong>Vandanmedu, Idukki District, Kerala</strong>.
+              Keyaar Premium Spices ships to all serviceable residential, commercial, and rural pin codes across India, covering all 28 States and 8 Union Territories. Dispatches originate directly from our packing house at <strong>{s.contact_address}</strong>.
             </p>
           </section>
 
@@ -184,7 +187,7 @@ export default function ShippingPolicyPage() {
               For expedited bulk requests, festive gifting dispatch schedules, or delivery address amendments, please contact our logistics coordinator immediately at:
             </p>
             <div style={{ marginTop: '10px', color: 'var(--gold-light)' }}>
-              <strong>Logistics Desk:</strong> <a href="mailto:concierge@keyaarspices.com" style={{ color: 'var(--gold)', textDecoration: 'underline' }}>concierge@keyaarspices.com</a> • WhatsApp: <strong>+91 98470 12345</strong>
+              <strong>Logistics Desk:</strong> <a href={`mailto:${s.contact_email}`} style={{ color: 'var(--gold)', textDecoration: 'underline' }}>{s.contact_email}</a> • WhatsApp: <strong>{s.contact_phone}</strong>
             </div>
           </section>
         </div>

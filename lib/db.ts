@@ -127,6 +127,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   contact_email: '',
   contact_phone: '',
   contact_address: '',
+  contact_map_url: '',
   company_name: '',
   fssai_license: '',
   spices_board_reg: '',

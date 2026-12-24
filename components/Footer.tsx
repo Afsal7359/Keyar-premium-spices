@@ -70,9 +70,26 @@ export default function Footer({ settings, products }: { settings: SiteSettings;
               <MapPin size={13} style={{ flexShrink: 0, marginTop: '3px', color: 'var(--gold)' }} />
               <span>{settings.contact_address}</span>
             </span>
-            <span style={{ display: 'block', marginTop: '4px', fontSize: '0.78rem', opacity: 0.85 }}>
-              FSSAI Lic: {settings.fssai_license} | Spices Board Reg: {settings.spices_board_reg}
-            </span>
+            {settings.contact_map_url && (
+              <a
+                href={settings.contact_map_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ display: 'inline-block', marginTop: '4px', fontSize: '0.8rem', color: 'var(--gold-light)', textDecoration: 'underline' }}
+              >
+                View on Google Maps
+              </a>
+            )}
+            {(settings.fssai_license || settings.spices_board_reg) && (
+              <span style={{ display: 'block', marginTop: '4px', fontSize: '0.78rem', opacity: 0.85 }}>
+                {[
+                  settings.fssai_license && `FSSAI Lic. No: ${settings.fssai_license}`,
+                  settings.spices_board_reg && `Spices Board Reg: ${settings.spices_board_reg}`,
+                ]
+                  .filter(Boolean)
+                  .join(' | ')}
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -150,10 +167,10 @@ export default function Footer({ settings, products }: { settings: SiteSettings;
             </li>
             <li style={{ marginTop: '6px' }}>
               <a
-                href="mailto:concierge@keyaarspices.com"
+                href={`mailto:${settings.contact_email}`}
                 style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--ivory-muted)' }}
               >
-                <Mail size={14} color="var(--gold)" /> concierge@keyaarspices.com
+                <Mail size={14} color="var(--gold)" /> {settings.contact_email}
               </a>
             </li>
             <li>
@@ -252,7 +269,7 @@ export default function Footer({ settings, products }: { settings: SiteSettings;
           fontSize: '0.85rem',
         }}
       >
-        <span>© 2026 Keyaar Plantations & Spices LLP. All Rights Reserved.</span>
+        <span>© {new Date().getFullYear()} {settings.company_name || 'Keyaar Premium Spices'}. All Rights Reserved.</span>
 
         <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
           <Link href="/privacy-policy" style={{ color: 'var(--mute)' }}>

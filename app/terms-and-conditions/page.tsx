@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { getSiteSettings } from '@/lib/db';
 import { ArrowLeft, Scale } from 'lucide-react';
 
 export const metadata = {
@@ -7,7 +8,9 @@ export const metadata = {
   description: 'Terms and Conditions governing the sale of single-origin whole spices by Keyaar Premium Spices.',
 };
 
-export default function TermsAndConditionsPage() {
+export default async function TermsAndConditionsPage() {
+  // Contact details come from Admin → Website Content (same as the footer).
+  const s = await getSiteSettings();
   const lastUpdated = 'October 28, 2026';
 
   return (
@@ -64,7 +67,7 @@ export default function TermsAndConditionsPage() {
               1. General Merchant Information
             </h2>
             <p>
-              These Terms & Conditions (&ldquo;Terms&rdquo;) govern your access to and purchase of agricultural spice products from <strong>Keyaar Premium Spices</strong>, operating from Keyaar Plantations, Vandanmedu, Idukki District, Kerala - 685551, India. By placing an order via our online storefront, you acknowledge having read, understood, and agreed to be legally bound by these Terms.
+              These Terms & Conditions (&ldquo;Terms&rdquo;) govern your access to and purchase of agricultural spice products from <strong>Keyaar Premium Spices</strong>, operating from {s.contact_address}{s.fssai_license ? ` (FSSAI Lic. No: ${s.fssai_license})` : ''}. By placing an order via our online storefront, you acknowledge having read, understood, and agreed to be legally bound by these Terms.
             </p>
           </section>
 
@@ -150,7 +153,7 @@ export default function TermsAndConditionsPage() {
               For legal inquiries or questions regarding these Terms, contact our legal counsel at:
             </p>
             <div style={{ marginTop: '10px', color: 'var(--gold)' }}>
-              <strong>Keyaar Premium Spices Legal Cell</strong> • <a href="mailto:concierge@keyaarspices.com" style={{ color: 'var(--gold-light)', textDecoration: 'underline' }}>concierge@keyaarspices.com</a>
+              <strong>Keyaar Premium Spices Legal Cell</strong> • <a href={`mailto:${s.contact_email}`} style={{ color: 'var(--gold-light)', textDecoration: 'underline' }}>{s.contact_email}</a>
             </div>
           </section>
         </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import { getSiteSettings } from '@/lib/db';
 import { RotateCcw, ArrowLeft, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
 
 export const metadata = {
@@ -7,7 +8,9 @@ export const metadata = {
   description: 'Cancellation, return, and refund policies for orders placed with Keyaar Premium Spices in compliance with Razorpay guidelines.',
 };
 
-export default function RefundPolicyPage() {
+export default async function RefundPolicyPage() {
+  // Contact details come from Admin → Website Content (same as the footer).
+  const s = await getSiteSettings();
   const lastUpdated = 'October 28, 2026';
 
   return (
@@ -101,7 +104,7 @@ export default function RefundPolicyPage() {
               We hand-grade and nitrogen-seal our whole spices in small batches to preserve volatile essential oils. You may cancel your order free of charge under the following conditions:
             </p>
             <ul style={{ paddingLeft: '24px', marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <li><strong>Before Dispatch:</strong> You may cancel by emailing <a href="mailto:concierge@keyaarspices.com" style={{ color: 'var(--gold)' }}>concierge@keyaarspices.com</a> or calling <strong>+91 98470 12345</strong> within 12 hours of order placement. A 100% full refund will be initiated immediately.</li>
+              <li><strong>Before Dispatch:</strong> You may cancel by emailing <a href={`mailto:${s.contact_email}`} style={{ color: 'var(--gold)' }}>{s.contact_email}</a> or calling <strong>{s.contact_phone}</strong> within 12 hours of order placement. A 100% full refund will be initiated immediately.</li>
               <li><strong>After Dispatch:</strong> Once an order is assigned a courier tracking AWB and dispatched from our Idukki estate, cancellations cannot be processed directly, as the parcel is in transit. You may refuse delivery upon arrival, and a refund will be processed minus outward logistics charges once received back at our facility.</li>
             </ul>
           </section>
@@ -137,7 +140,7 @@ export default function RefundPolicyPage() {
               To initiate a claim within <strong>7 days of delivery</strong>:
             </p>
             <ol style={{ paddingLeft: '24px', marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <li>Email us at <a href="mailto:concierge@keyaarspices.com" style={{ color: 'var(--gold)' }}>concierge@keyaarspices.com</a> or message our WhatsApp concierge at <strong>+91 98470 12345</strong>.</li>
+              <li>Email us at <a href={`mailto:${s.contact_email}`} style={{ color: 'var(--gold)' }}>{s.contact_email}</a> or message our WhatsApp concierge at <strong>{s.contact_phone}</strong>.</li>
               <li>Include your <strong>Order ID</strong> (e.g. <code>KYR-2026-1042</code>) and a clear photograph/video of the damaged parcel, seal, or label.</li>
               <li>Our quality team will review and approve your claim within <strong>24 business hours</strong>.</li>
               <li>Once verified, we will dispatch a complimentary express replacement or initiate a full refund according to your preference.</li>
@@ -172,9 +175,9 @@ export default function RefundPolicyPage() {
               If your refund is delayed beyond 7 business days, please check with your issuing bank using the Razorpay Refund Reference Number provided in your confirmation email, or reach out to our concierge desk:
             </p>
             <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <div><strong>Email:</strong> <a href="mailto:concierge@keyaarspices.com" style={{ color: 'var(--gold-light)' }}>concierge@keyaarspices.com</a></div>
-              <div><strong>Helpline:</strong> +91 98470 12345 (Monday to Saturday, 9:00 AM – 6:00 PM IST)</div>
-              <div><strong>Address:</strong> Keyaar Plantations, Vandanmedu, Idukki District, Kerala - 685551</div>
+              <div><strong>Email:</strong> <a href={`mailto:${s.contact_email}`} style={{ color: 'var(--gold-light)' }}>{s.contact_email}</a></div>
+              <div><strong>Helpline:</strong> {s.contact_phone} (Monday to Saturday, 9:00 AM – 6:00 PM IST)</div>
+              <div><strong>Address:</strong> {s.company_name}, {s.contact_address}</div>
             </div>
           </section>
         </div>

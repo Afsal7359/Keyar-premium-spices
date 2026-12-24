@@ -1771,7 +1771,7 @@ export default function AdminPage() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
-                      Spices Board Reg No.
+                      Spices Board Reg No. (optional, leave empty if none)
                     </label>
                     <input
                       type="text"
@@ -1823,6 +1823,18 @@ export default function AdminPage() {
                     type="text"
                     value={siteSettings.contact_address}
                     onChange={(e) => setSiteSettings({ ...siteSettings, contact_address: e.target.value })}
+                    className="input-field"
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--mute)', marginBottom: '6px' }}>
+                    Google Maps Location Link
+                  </label>
+                  <input
+                    type="url"
+                    value={siteSettings.contact_map_url || ''}
+                    onChange={(e) => setSiteSettings({ ...siteSettings, contact_map_url: e.target.value })}
+                    placeholder="https://maps.app.goo.gl/..."
                     className="input-field"
                   />
                 </div>
